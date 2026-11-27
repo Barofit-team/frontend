@@ -21,6 +21,11 @@ let wsInstance: WebSocket | null = null;
 let activePlayer: AudioPlayer | null = null;
 let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let speechGeneration = 0;
+/**
+ * 서버 응답에는 요청 식별자가 없어(type·text·audio·timestamp만 옴) 마지막으로 보낸 eventType으로만 응답을 대조한다.
+ * stop()·연결 해제가 이 값을 비우므로 일시정지·단계 전환 이후 도착한 이전 요청의 응답은 재생하지 않는다.
+ */
+let pendingEventType: string | null = null;
 
 async function ensureAudioMode(): Promise<void> {
   try {
@@ -83,7 +88,8 @@ interface TtsState {
   sendCoachEvent: (event: CoachingEvent) => boolean;
   disconnectWebSocket: () => void;
   playAudio: (source: AudioSource, text?: string, type?: string) => Promise<void>;
-  playSpeech: (text: string, type?: string) => void;
+  /** onDone: 이 발화가 끝까지 재생(또는 오류)됐을 때만 호출. stop·다른 발화로 중단되면 호출하지 않는다 */
+  playSpeech: (text: string, type?: string, onDone?: () => void) => void;
   stop: () => void;
 }
 
@@ -103,6 +109,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
       wsInstance.close();
       wsInstance = null;
     }
+    pendingEventType = null;
 
     if (!auth?.accessToken || !auth.sessionId) {
       devWarn('WS', 'connect skipped: accessToken/sessionId 없음');
@@ -135,6 +142,11 @@ export const useTtsStore = create<TtsState>((set, get) => ({
           }
           devLog('WS', `← ${payload.type ?? 'UNKNOWN'}`, payload);
           if (!payload.text) return;
+          if (!payload.type || payload.type !== pendingEventType) {
+            devLog('WS', `← ${payload.type ?? 'UNKNOWN'} 무시 (대기 중인 요청 ${pendingEventType ?? '없음'})`);
+            return;
+          }
+          pendingEventType = null;
           const label = payload.text || '백엔드 코칭 음성';
           const type = payload.type || 'BACKEND_PUSH';
 
@@ -175,6 +187,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
     }
     try {
       wsInstance.send(JSON.stringify({ type: 'COACH_EVENT', ...event }));
+      pendingEventType = event.eventType;
       devLog('WS', `→ ${event.eventType}`, event);
       return true;
     } catch (err) {
@@ -189,6 +202,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
       wsInstance.close();
       wsInstance = null;
     }
+    pendingEventType = null;
     set({ socketStatus: 'disconnected' });
   },
 
@@ -283,7 +297,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
     }
   },
 
-  playSpeech: (text, type = 'LOCAL_SPEECH') => {
+  playSpeech: (text, type = 'LOCAL_SPEECH', onDone) => {
     if (!text.trim()) return;
     devLog('TTS', `▶ Speech ${type}: ${text}`);
     releaseActivePlayer();
@@ -295,11 +309,17 @@ export const useTtsStore = create<TtsState>((set, get) => ({
     const speakNow = () => {
       if (speechGeneration !== generation) return;
       Speech.speak(text, { language: 'ko-KR',
-        onDone: () => { if (speechGeneration === generation) set({ isPlaying: false, currentText: '' }); },
+        onDone: () => {
+          if (speechGeneration !== generation) return;
+          set({ isPlaying: false, currentText: '' });
+          onDone?.();
+        },
         onStopped: () => { if (speechGeneration === generation) set({ isPlaying: false, currentText: '' }); },
         onError: (err) => {
           devWarn('TTS', `Speech error (${type})`, err);
-          if (speechGeneration === generation) set({ isPlaying: false });
+          if (speechGeneration !== generation) return;
+          set({ isPlaying: false });
+          onDone?.();
         },
       });
     };
@@ -308,6 +328,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
 
   stop: () => {
     speechGeneration++;
+    pendingEventType = null;
     void cleanupSpeech();
     releaseActivePlayer();
     set({ isPlaying: false, currentText: '' });

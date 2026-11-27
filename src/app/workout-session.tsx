@@ -34,7 +34,7 @@ import { createExerciseAnalyzer, createPosePipeline } from '@/services/posePipel
 import { SESSION_WATCHDOG_MS, sessionNow } from '@/services/sessionClock';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type { WorkoutDraft } from '@/stores/useWorkoutDraftStore';
-import { connectSessionCoach } from '@/services/ttsService';
+import { connectSessionCoach, playLocalMp3 } from '@/services/ttsService';
 import { useTtsStore } from '@/stores/useTtsStore';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useWorkoutResultStore } from '@/stores/useWorkoutResultStore';
@@ -55,6 +55,11 @@ const TAP_LOCK_MS = 400;
 
 /** 운동 완료 화면을 보여준 뒤 결과 화면(F01)으로 넘어가기까지의 시간 */
 const RESULT_ENTRY_DELAY_MS = 1200;
+
+/** 세트 시작 효과음(외부 음원 아님: Python 표준 wave 모듈로 생성한 880Hz→1320Hz 0.38초 비프) */
+const SESSION_START_AUDIO = require('../../assets/audio/session_start.wav');
+const BODY_LOST_TTS_TEXT = '카메라에 전신이 감지되지 않습니다.';
+const INTER_EXERCISE_REST_TTS_TEXT = '가볍게 스트레칭하며 천천히 호흡하세요.';
 
 /** 일시 정지 화면·중단 시트에 표시할 진행 상태 문구 */
 function describePause(phase: ActivePhase, exerciseName: string) {
@@ -154,6 +159,29 @@ export default function WorkoutSessionScreen() {
     if (cameraReadyRef.current) action();
     else pendingCameraReadyAction.current = action;
   }, []);
+  /**
+   * 종목 첫 세트 시작 카운트다운 안내(phase당 1회): (종목 간이면 휴식 안내 +) 종목 이름 → 기존 EXERCISE_START(서버 TTS, 실패 시 introTtsText).
+   * 앞 발화가 끝난 뒤(onDone) 다음을 보내 서로 끊지 않고, 그사이 카운트다운이 끝났으면(운동 시작) 보내지 않는다.
+   */
+  const announcedPhaseId = useRef<number | null>(null);
+  const announceExercise = useCallback((target: SessionPhase) => {
+    if (target.kind !== 'countdown' || target.set !== 1 || announcedPhaseId.current === target.id) return;
+    const exercise = snapshot?.exercises[target.exerciseIndex];
+    if (!exercise) return;
+    announcedPhaseId.current = target.id;
+    const intro = exercise.introTtsText ?? '';
+    const sendIntro = () => {
+      if (phaseRef.current.id !== target.id) return;
+      const tts = useTtsStore.getState();
+      if (!tts.sendCoachEvent({ eventType: 'EXERCISE_START', exerciseId: exercise.exerciseId }) && intro) tts.playSpeech(intro, 'EXERCISE_START');
+    };
+    // introTtsText에 이미 종목 이름이 있으면 이름을 다시 읽지 않는다
+    const name = intro.includes(exercise.name) ? '' : `${target.exerciseIndex > 0 ? '다음' : '첫'} 운동은 ${exercise.name}입니다.`;
+    const lead = [target.exerciseIndex > 0 ? INTER_EXERCISE_REST_TTS_TEXT : '', name].filter(Boolean).join(' ');
+    useTtsStore.getState().stop(); // 직전 세트 피드백·늦은 응답 정리
+    if (lead) useTtsStore.getState().playSpeech(lead, 'EXERCISE_INTRO', sendIntro);
+    else sendIntro();
+  }, [snapshot]);
   useEffect(() => {
     if (!cameraReady) return;
     const action = pendingCameraReadyAction.current;
@@ -244,26 +272,10 @@ export default function WorkoutSessionScreen() {
       flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner).then(() => connectSessionCoach(draft.sessionId)).then((cleanup) => {
         if (cancelled) { cleanup(); return; }
         coachCleanup.current = cleanup;
-        const current = phaseRef.current;
-        if (!resumeDraft.current && current.kind !== 'completed') {
-          const exercise = snapshot.exercises[current.exerciseIndex];
-          if (exercise) {
-            runWhenCameraReady(() => {
-              if (!cancelled) useTtsStore.getState().sendCoachEvent({ eventType: 'EXERCISE_START', exerciseId: exercise.exerciseId });
-            });
-          }
-        }
+        if (!resumeDraft.current) runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
       }).catch(() => {
-        if (cancelled) return;
-        const current = phaseRef.current;
-        if (current.kind !== 'completed') {
-          const intro = snapshot.exercises[current.exerciseIndex]?.introTtsText;
-          if (intro) {
-            runWhenCameraReady(() => {
-              if (!cancelled) useTtsStore.getState().playSpeech(intro, 'EXERCISE_START');
-            });
-          }
-        }
+        // 연결 실패: sendCoachEvent가 false라 announceExercise가 introTtsText 로컬 Speech로 대체한다
+        if (!cancelled && !resumeDraft.current) runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
       }).finally(() => { coachAttempting.current = false; });
     }).catch(() => { if (!cancelled) setSessionError('운동 세션을 저장하지 못했어요. 연결을 확인한 후 다시 시작해 주세요.'); });
     return () => { cancelled = true; coachCleanup.current?.(); coachCleanup.current = null; };
@@ -378,7 +390,14 @@ export default function WorkoutSessionScreen() {
     (poseSetRef.current?.phaseId !== phase.id || poseSetRef.current.frameCount === 0);
 
   useEffect(() => {
+    const previous = phaseRef.current;
     phaseRef.current = phase;
+    // 시작·휴식 카운트다운이 끝나 새 세트가 시작될 때만 시작음(재개·M10 재시도·이어하기는 countdown을 거치지 않음).
+    // 남은 안내·늦은 서버 응답은 운동 시작 이후로 넘기지 않는다
+    if (previous.kind === 'countdown' && phase.kind === 'exercising' && previous.id !== phase.id) {
+      useTtsStore.getState().stop();
+      void playLocalMp3(SESSION_START_AUDIO, '');
+    }
     // 새 세트(또는 M10 재시도의 새 phase)는 측정값을 새로 시작. 일시정지·복귀는 phase가 그대로라 유지된다
     setMeasuredCount(null);
     setMeasuredHoldSeconds(null);
@@ -405,13 +424,17 @@ export default function WorkoutSessionScreen() {
     };
   }, [phase, pause, autoPaused, waitingForPose, sessionReady]);
 
+  // 종목 간 휴식(두 번째 종목부터의 첫 세트 카운트다운) 진입 시 휴식 안내 → 다음 종목 안내
   useEffect(() => {
     if (!sessionReady || !cameraReady || pause !== 'none' || phase.kind !== 'countdown' || phase.set !== 1 || phase.exerciseIndex === 0) return;
-    const exercise = snapshot?.exercises[phase.exerciseIndex];
-    if (exercise && !useTtsStore.getState().sendCoachEvent({ eventType: 'EXERCISE_START', exerciseId: exercise.exerciseId })) {
-      if (exercise.introTtsText) useTtsStore.getState().playSpeech(exercise.introTtsText, 'EXERCISE_START');
-    }
-  }, [phase, pause, sessionReady, snapshot, cameraReady]);
+    announceExercise(phase);
+  }, [phase, pause, sessionReady, cameraReady, announceExercise]);
+  // 신체 인식 실패(자동 일시정지 LOST) 진입 시 1회. 자세 조언·늦은 응답을 끊고 고정 문구를 로컬 Speech로 안내(재진입마다 다시 안내)
+  useEffect(() => {
+    if (autoPause !== 'LOST') return;
+    useTtsStore.getState().stop();
+    useTtsStore.getState().playSpeech(BODY_LOST_TTS_TEXT, 'BODY_LOST');
+  }, [autoPause]);
   const checkpoint = useCallback((remainingSeconds: number) => {
     remainingRef.current = remainingSeconds;
     const current = serverSession.current;
@@ -676,6 +699,7 @@ export default function WorkoutSessionScreen() {
     // 수동 일시정지·백그라운드: Controller manually_paused(진행 중 자동 복귀 취소, 자동 해제 없음). 카메라 관측은 계속
     const activeSet = poseSetRef.current;
     if (activeSet && activeSet.phaseId === phaseRef.current.id && !activeSet.finishing) applyControllerState(activeSet.pipeline.pause());
+    useTtsStore.getState().stop(); // 재생 중 음성·대기 중인 서버 응답 무효화
     if (pauseRef.current === 'none' || pauseRef.current === 'resuming') pauseRef.current = 'paused';
     setPause(p => (p === 'none' || p === 'resuming' ? 'paused' : p));
     if (serverSession.current) void updateServerStatus('PAUSED').catch(() => Alert.alert('동기화 실패', '운동 일시 정지 상태를 저장하지 못했어요.'));

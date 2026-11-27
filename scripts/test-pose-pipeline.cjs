@@ -27,6 +27,7 @@ function load(file, deps = {}) {
     '@barofit/pose': pose,
     '@/utils/devLog': { devLog() {}, devWarn() {} },
     '@/services/poseCoaching': { createPoseCoach },
+    '@/utils/devLog': { devLog: () => {}, devWarn: () => {} },
     '@/services/offlineWorkout': { commitPoseSet: async (...args) => queued.push(args), flushWorkoutQueue: async () => {} },
     '@/services/poseExerciseIds': { poseSupportForSnapshot: () => ({ status: 'supported', poseId: 'pushup' }) },
   });

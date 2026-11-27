@@ -73,6 +73,7 @@ const disk = new Map();
 const passthrough = ({ children }) => children ?? null;
 const nothing = () => null;
 const mocks = {
+  '../../assets/audio/session_start.wav': 1,
   'react-native': {
     View: passthrough, Text: nothing, Pressable: nothing,
     StyleSheet: { create: (s) => s, absoluteFill: {} },
@@ -98,7 +99,7 @@ class ApiError extends Error {
 }
 const stores = {
   auth: create(() => ({ user: { id: 'user-0' } })),
-  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {} })),
+  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {} })),
   today: create(() => ({ sessions: [], routineSnapshot: null })),
   result: create(() => ({ openApiSession: () => {} })),
 };
@@ -114,7 +115,8 @@ const sourceMocks = {
   // 자동 일시정지 3단계에서 화면이 import (표시 전용. M10 시나리오에서는 기본 어댑터가 'unknown'이라 렌더되지 않음)
   'components/workout-session/AutoPauseOverlay': { AutoPauseOverlay: () => null },
   'services/api': { ApiError, apiFetch: async (p) => { network.attempts.push(`apiFetch:${p}`); throw new ApiError(0); } },
-  'services/ttsService': { connectSessionCoach: async () => { throw new Error('offline'); } },
+  'services/ttsService': { connectSessionCoach: async () => { throw new Error('offline'); }, playLocalMp3: async () => {} },
+  'utils/devLog': { devLog: () => {}, devWarn: () => {} },
   'stores/useAuthStore': { useAuthStore: stores.auth },
   'stores/useTtsStore': { useTtsStore: stores.tts },
   'stores/useTodayRoutineStore': { useTodayRoutineStore: stores.today },
