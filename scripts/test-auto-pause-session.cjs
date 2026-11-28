@@ -122,7 +122,6 @@ const sourceMocks = {
   'components/workout-session/WorkoutCompleteView': { WorkoutCompleteView: () => { ui.completeRenders += 1; return null; } },
   'services/api': { ApiError, apiFetch: async (p) => { network.attempts.push(`apiFetch:${p}`); throw new ApiError(0); } },
   'services/ttsService': { connectSessionCoach: async () => { throw new Error('offline'); }, playLocalMp3: async () => {} },
-  'utils/devLog': { devLog: () => {}, devWarn: () => {} },
   'stores/useAuthStore': { useAuthStore: stores.auth },
   'stores/useTtsStore': { useTtsStore: stores.tts },
   'stores/useTodayRoutineStore': { useTodayRoutineStore: stores.today },
