@@ -99,7 +99,7 @@ class ApiError extends Error {
 }
 const stores = {
   auth: create(() => ({ user: { id: 'user-0' } })),
-  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {} })),
+  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {}, awaitReply: (type, limits, next) => next() })),
   today: create(() => ({ sessions: [], routineSnapshot: null })),
   result: create(() => ({ openApiSession: () => {} })),
 };

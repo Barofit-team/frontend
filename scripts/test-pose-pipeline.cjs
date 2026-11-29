@@ -11,13 +11,16 @@ function load(file, deps = {}) {
 }
 (async () => {
   const { createPoseCoach } = load('poseCoaching.ts');
-  let time = 1000, events = [], speech = [], connected = true;
-  const coach = createPoseCoach(event => { events.push(event); return connected; }, text => speech.push(text), () => time, 10000);
+  let time = 1000, events = [], speech = [], fallbacks = [], connected = true;
+  const coach = createPoseCoach((event, fallbackText) => { events.push(event); fallbacks.push(fallbackText); return connected; }, text => speech.push(text), () => time, 10000);
   const base = { type: 'frame.result', exercise: 'pushup', ignored: false, tracking: 'tracking', currentCodes: ['HIP_DROP'], lastRepetition: null };
   coach.process({ ...base, ignored: true }); coach.process({ ...base, tracking: 'tracking_unavailable' });
   assert.equal(events.length, 0);
   coach.process(base); coach.process(base); assert.equal(events.length, 1);
   assert.equal(events[0].feedbackCode, 'HIP_DROP');
+  // 8-4: 전송 성공 시 즉시 말하지 않고, 서버 무응답 대체용 로컬 문구를 함께 넘긴다(같은 피드백 즉시 재요청 없음)
+  assert.deepEqual(fallbacks, ['골반이 내려가지 않도록 몸통을 곧게 유지해 주세요.']);
+  assert.equal(speech.length, 0);
   time += 10000; connected = false; coach.process(base); assert.equal(speech.length, 1);
   time += 10000; coach.process({ ...base, currentCodes: ['UNKNOWN_CODE'] }); assert.equal(events.length, 2);
   // 07-A 이후 계약: 파이프라인 = ExerciseSessionController 1개 + 분석기 1개. 분석기는 Controller만 호출한다(프레임당 측정 1회)

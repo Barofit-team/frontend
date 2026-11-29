@@ -55,6 +55,8 @@ function makeContainer() {
 
 // ---------- 기록용 mock ----------
 const ui = { stage: null, camera: null, completeRenders: 0, view: null, overlay: null, hud: null };
+/** TTS 호출 기록(8단계 TTS 테스트 전용). 기존 테스트는 읽지 않는다 */
+const ttsLog = [];
 const alerts = [];
 const nav = [];
 let routeParams = {};
@@ -96,7 +98,7 @@ class ApiError extends Error {
 }
 const stores = {
   auth: create(() => ({ user: { id: 'user-0' } })),
-  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {} })),
+  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {}, awaitReply: (type, limits, next) => next() })),
   today: create(() => ({ sessions: [], routineSnapshot: null })),
   result: create(() => ({ openApiSession: () => {} })),
 };
@@ -121,7 +123,7 @@ const sourceMocks = {
   'components/workout-session/ExerciseCameraArea': { ExerciseCameraArea: (props) => { ui.camera = props; return null; } },
   'components/workout-session/WorkoutCompleteView': { WorkoutCompleteView: () => { ui.completeRenders += 1; return null; } },
   'services/api': { ApiError, apiFetch: async (p) => { network.attempts.push(`apiFetch:${p}`); throw new ApiError(0); } },
-  'services/ttsService': { connectSessionCoach: async () => { throw new Error('offline'); }, playLocalMp3: async () => {} },
+  'services/ttsService': { connectSessionCoach: async () => { throw new Error('offline'); }, playLocalMp3: async (asset, text, canPlay) => { ttsLog.push({ op: 'mp3', asset, text, canPlay }); } },
   'stores/useAuthStore': { useAuthStore: stores.auth },
   'stores/useTtsStore': { useTtsStore: stores.tts },
   'stores/useTodayRoutineStore': { useTodayRoutineStore: stores.today },
@@ -3168,5 +3170,572 @@ describe('09 — 화면 상태와 실제 세션 데이터', () => {
     assert.equal(ui.stage.currentReps, 2, '닫은 뒤 같은 세트 측정 이어감');
     assert.equal(controllerLog.instances.length, instances, '루틴 화면 진입·종료로 Controller를 새로 만들지 않음');
     await unmount(root);
+  });
+});
+
+// ---------------------------------------------------------------------
+// 8단계 TTS (BAROFIT_TTS_IMPLEMENTATION_POLICY.md): 화면이 어떤 TTS를 언제 요청하는지만 기록해 검증한다.
+// 재생 자체(세대·onDone·MP3/Speech 경합)는 scripts/test-tts-store.cjs가 실제 useTtsStore로 검증한다.
+// ---------------------------------------------------------------------
+describe('8단계 TTS — 화면 흐름', () => {
+  let connected = false;
+  /** true면 awaitReply의 next를 바로 부르지 않고 기록만 한다(SET_FEEDBACK 응답 대기 중 상태 재현) */
+  let holdReply = false;
+  beforeEach(() => {
+    ttsLog.length = 0; connected = false; holdReply = false; testMeasure.value = null; testMeasure.summary = null;
+    stores.tts.setState({
+      isPlaying: false,
+      sendCoachEvent: (event, fallback) => { ttsLog.push({ op: 'send', event, fallback }); return connected; },
+      playSpeech: (text, type, onDone) => { ttsLog.push({ op: 'speech', text, type, onDone }); },
+      stop: () => { ttsLog.push({ op: 'stop' }); },
+      awaitReply: (type, limits, next) => { ttsLog.push({ op: 'await', type, limits, next }); if (!holdReply) next(); },
+    });
+  });
+  afterEach(() => {
+    testMeasure.value = null; testMeasure.summary = null;
+    stores.tts.setState({ isPlaying: false, sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {}, awaitReply: (type, limits, next) => next() });
+  });
+  const SQUAT_TIP = '무릎이 발끝 방향을 향하게 앉으세요.';
+  const PLANK_TIP = '팔꿈치를 어깨 아래에 두고 버티세요.';
+  const REST_TEXT = '가볍게 스트레칭하며 천천히 호흡하세요.';
+  /** 스쿼트(REPS 2세트, 세트 간 휴식 15초) → 플랭크(DURATION 1세트 20초), 종목 간 휴식 interRest초 */
+  function tipRoutine({ squatTip = SQUAT_TIP, plankTip = PLANK_TIP, interRest = 25 } = {}) {
+    const squat = routine({ exerciseId: 'squat', measurementType: 'REPS', sets: [{ reps: 3, rest: 15 }, { reps: 3, rest: 15 }] });
+    const plank = routine({ exerciseId: 'plank', measurementType: 'DURATION', sets: [{ seconds: 20 }] });
+    squat.exercise.introTtsText = squatTip;
+    plank.exercise.introTtsText = plankTip;
+    plank.exercise.order = 2;
+    const snapshot = { ...squat.snapshot, interExerciseRestSeconds: interRest, exercises: [squat.exercise, plank.exercise] };
+    return { snapshot, sessions: [...squat.sessions, ...plank.sessions] };
+  }
+  const speeches = (type) => ttsLog.filter((e) => e.op === 'speech' && (!type || e.type === type));
+  const sends = (eventType) => ttsLog.filter((e) => e.op === 'send' && e.event.eventType === eventType);
+  const mp3s = () => ttsLog.filter((e) => e.op === 'mp3');
+  async function cameraReady() { await act(async () => { ui.camera.onCameraReady(); }); await settle(); }
+  async function mountReady(fixture) {
+    stores.today.setState({ sessions: fixture.sessions, routineSnapshot: fixture.snapshot });
+    const root = await mount();
+    await cameraReady();
+    return root;
+  }
+  async function done(entry) { await act(async () => { entry.onDone(); }); await settle(); }
+  async function measure(value) { testMeasure.value = value; await pushOneFrame(); await settle(); }
+  async function until(predicate, limit = 400) { for (let i = 0; i < limit && !predicate(); i += 1) await advance(250); assert.ok(predicate(), 'HARNESS: 기대 단계에 도달하지 못했습니다'); }
+  const at = (kind, exerciseIndex, set) => () => ui.stage.phase.kind === kind && ui.stage.phase.exerciseIndex === exerciseIndex && (set === undefined || ui.stage.phase.set === set);
+  /** 스쿼트 1·2세트를 측정 완료(3회)하고 종목 간 휴식(플랭크 준비)까지 */
+  async function toInterExerciseRest() {
+    testMeasure.summary = { count: 3 };
+    await until(at('exercising', 0, 1));
+    await measure({ count: 3 });
+    await until(at('exercising', 0, 2));
+    await measure({ count: 3 });
+    testMeasure.value = null; testMeasure.summary = null;
+    await until(at('countdown', 1, 1));
+  }
+
+  describe('8-2 GGZJ-210 핵심 팁', () => {
+    test('T210-1. 첫 종목: 이름 안내 → (onDone) 핵심 팁 요청, 서버 미연결이면 introTtsText 로컬 1회', async () => {
+      const root = await mountReady(tipRoutine());
+      const intro = speeches('EXERCISE_INTRO');
+      assert.deepEqual(intro.map((e) => e.text), ['첫 운동은 squat입니다.']);
+      assert.equal(ttsLog[ttsLog.indexOf(intro[0]) - 1].op, 'stop', '안내 전 이전 음성 정리');
+      assert.equal(sends('EXERCISE_START').length, 0, '이름 안내가 끝나기 전에는 팁 요청 안 함');
+      await done(intro[0]);
+      assert.equal(sends('EXERCISE_START').length, 1);
+      assert.equal(sends('EXERCISE_START')[0].event.exerciseId, 'squat');
+      assert.deepEqual(speeches('EXERCISE_START').map((e) => e.text), [SQUAT_TIP], '미연결 → 로컬 팁');
+      await unmount(root);
+    });
+
+    test('T210-2. 서버 연결: 팁은 서버 요청 + 3초 무응답 대체(introTtsText), 대체 가능 여부는 현재 준비 단계에서만 true', async () => {
+      connected = true;
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      const [{ fallback }] = sends('EXERCISE_START');
+      assert.deepEqual([fallback.text, fallback.timeoutMs], [SQUAT_TIP, 3000]);
+      assert.equal(speeches('EXERCISE_START').length, 0, '서버 응답 대기(로컬 즉시 재생 안 함)');
+      assert.equal(fallback.canPlay(), true, '준비시간 안: 대체 가능');
+      await until(at('exercising', 0, 1));
+      assert.equal(fallback.canPlay(), false, '운동 시작 이후: 준비 안내 대체 금지');
+      await unmount(root);
+    });
+
+    test('T210-3. 같은 종목 다음 세트: 이름·팁 반복 없음', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      testMeasure.summary = { count: 3 };
+      await until(at('exercising', 0, 1));
+      await measure({ count: 3 });
+      await until(at('countdown', 0, 2));
+      await until(at('exercising', 0, 2));
+      assert.equal(speeches('EXERCISE_INTRO').length, 1);
+      assert.equal(sends('EXERCISE_START').length, 1);
+      await unmount(root);
+    });
+
+    test('T210-4. 다음 종목: 종목 간 휴식 안내 + 다음 종목 이름 → 다음 종목 팁', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      await toInterExerciseRest();
+      const intros = speeches('EXERCISE_INTRO');
+      assert.deepEqual(intros.map((e) => e.text), ['첫 운동은 squat입니다.', `${REST_TEXT} 다음 운동은 plank입니다.`]);
+      await done(intros[1]);
+      assert.deepEqual(sends('EXERCISE_START').map((e) => e.event.exerciseId), ['squat', 'plank']);
+      assert.deepEqual(speeches('EXERCISE_START').map((e) => e.text), [SQUAT_TIP, PLANK_TIP]);
+      await unmount(root);
+    });
+
+    test('T210-5. 남은 준비시간 부족: 이름보다 팁 우선, 팁도 시간 안에 못 읽으면 로컬 팁 생략(타이머 그대로)', async () => {
+      const longTip = '무릎이 발끝과 같은 방향을 향하도록 유지하고 엉덩이를 뒤로 빼면서 허벅지가 바닥과 평행해질 때까지 천천히 앉았다가 일어나세요.';
+      const root = await mountReady(tipRoutine({ squatTip: longTip }));
+      assert.equal(speeches('EXERCISE_INTRO').length, 0, '팁만으로도 10초를 넘으면 이름 안내 생략');
+      assert.equal(sends('EXERCISE_START').length, 1, '서버 요청은 보냄(서버 음성은 운동 시작 시 정리)');
+      assert.equal(speeches('EXERCISE_START').length, 0, '로컬 팁은 남은 시간 안에 못 읽으므로 생략');
+      assert.equal(ui.hud.seconds, START_COUNTDOWN_SECONDS, '카운트다운 연장·변경 없음');
+      await unmount(root);
+    });
+
+    test('T210-6. introTtsText 없음: 팁 요청·로컬 팁 없음(새 문구 생성 안 함), 이름 안내만', async () => {
+      const root = await mountReady(tipRoutine({ squatTip: '' }));
+      await done(speeches('EXERCISE_INTRO')[0]);
+      assert.equal(sends('EXERCISE_START').length, 0);
+      assert.equal(speeches('EXERCISE_START').length, 0);
+      await unmount(root);
+    });
+
+    test('T210-7. 이름 안내 중 운동 시작 → 이후 onDone이 와도 팁 미요청·미재생', async () => {
+      const root = await mountReady(tipRoutine());
+      const intro = speeches('EXERCISE_INTRO')[0];
+      await until(at('exercising', 0, 1));
+      await done(intro);
+      assert.equal(sends('EXERCISE_START').length, 0);
+      assert.equal(speeches('EXERCISE_START').length, 0);
+      await unmount(root);
+    });
+
+    test('T210-8. 이름 안내 중 일시정지(백그라운드) → 음성 중단, 팁 미요청, 재개 후에도 같은 단계 안내 반복 없음', async () => {
+      const root = await mountReady(tipRoutine());
+      const intro = speeches('EXERCISE_INTRO')[0];
+      const stopsBefore = ttsLog.filter((e) => e.op === 'stop').length;
+      await emitAppState('background');
+      assert.ok(ttsLog.filter((e) => e.op === 'stop').length > stopsBefore, '일시정지 시 음성 중단');
+      await done(intro);
+      assert.equal(sends('EXERCISE_START').length, 0);
+      await emitAppState('active');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      await advance(1000);
+      assert.equal(speeches('EXERCISE_INTRO').length, 1, '같은 phase 재안내 없음');
+      await unmount(root);
+    });
+  });
+  describe('8-3 GGZJ-211 시작 효과음', () => {
+    test('T211-1. 첫 세트 시작: 이전 음성 정리 후 session_start.wav 1회(문구 없음), 재생 직전 유효성 검사', async () => {
+      const root = await mountReady(tipRoutine());
+      await until(at('exercising', 0, 1));
+      assert.equal(mp3s().length, 1);
+      const [sound] = mp3s();
+      assert.deepEqual([sound.asset, sound.text], [1, ''], 'session_start.wav, Speech 폴백 문구 없음');
+      assert.equal(ttsLog[ttsLog.indexOf(sound) - 1].op, 'stop', '효과음 전 남은 준비 안내·늦은 응답 정리');
+      assert.equal(sound.canPlay(), true);
+      stores.tts.setState({ isPlaying: true });
+      assert.equal(sound.canPlay(), false, '로딩 중 다른 음성이 시작됐으면 끊지 않음');
+      stores.tts.setState({ isPlaying: false });
+      await emitAppState('background');
+      assert.equal(sound.canPlay(), false, '일시정지 후 늦게 로딩되면 재생 안 함');
+      await unmount(root);
+    });
+
+    test('T211-1b. 효과음 로딩 중 화면 이탈(언마운트) → 늦게 로딩돼도 재생 안 함', async () => {
+      const root = await mountReady(tipRoutine());
+      await until(at('exercising', 0, 1));
+      const [sound] = mp3s();
+      assert.equal(sound.canPlay(), true);
+      await unmount(root);
+      assert.equal(sound.canPlay(), false);
+    });
+
+    test('T211-2. 같은 종목 다음 세트·다음 종목 첫 세트 시작마다 1회씩, 이전 단계에서 늦게 로딩되면 무효', async () => {
+      const root = await mountReady(tipRoutine());
+      await until(at('exercising', 0, 1));
+      const first = mp3s()[0];
+      await toInterExerciseRest();
+      assert.equal(mp3s().length, 2, '2세트 시작 1회 추가(중복 없음)');
+      assert.equal(first.canPlay(), false, '1세트 효과음이 지금 로딩돼도 재생 안 함');
+      await until(at('exercising', 1, 1));
+      assert.equal(mp3s().length, 3, '다음 종목 첫 세트 시작');
+      await unmount(root);
+    });
+
+    test('T211-3. 수동 일시정지 후 재개·자동 일시정지 후 복귀: 효과음 추가 없음', async () => {
+      const { root } = await loseAt23s();
+      assert.equal(mp3s().length, 1);
+      await recoverToCountdown();
+      await advance(5 * 1000);
+      assert.equal(ui.stage.pause, 'none');
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      assert.equal(ui.stage.pause, 'paused');
+      await resumeWithFrames(() => VISIBLE_BODY(), 480, 640);
+      assert.equal(mp3s().length, 1, '복귀·재개에는 효과음 없음');
+      await unmount(root);
+    });
+
+    test('T211-4. M10 세트 재시도: 효과음 추가 없음', async () => {
+      const root = await startWith(SQUAT_60());
+      const stuck = ui.stage.phase;
+      await advance(EXERCISE_DURATION_SECONDS * 1000 + 250);
+      assert.equal(ui.stage.pause, 'paused');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      assert.equal(ui.stage.phase.id, stuck.id + 1, '재시도');
+      await advance(5 * 1000);
+      assert.equal(mp3s().length, 1);
+      await unmount(root);
+    });
+
+    test('T211-5. 미완료 세트 이어하기: 효과음 없음', async () => {
+      let root = await startWith(SQUAT_60());
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onPressStop(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onConfirmStop(); }); await settle();
+      assert.ok(useWorkoutDraftStore.getState().draft, 'HARNESS: 임시저장 없음');
+      await unmount(root);
+      ttsLog.length = 0;
+      root = await mount({ resume: '1' });
+      await cameraReady();
+      await resumeLikeUser();
+      assert.equal(ui.stage.phase.kind, 'exercising');
+      assert.equal(mp3s().length, 0);
+      assert.equal(speeches('EXERCISE_INTRO').length, 0, '이어하기는 종목 안내도 없음(기존 정책)');
+      await unmount(root);
+    });
+  });
+  describe('8-4 GGZJ-212 자세 교정', () => {
+    const SHALLOW_TEXT = '가능한 범위에서 조금 더 깊게 움직여 주세요.';
+    /** 스쿼트 운동 중 얕은 자세 코드가 계속 나오는 프레임(실제 Controller·분석기, 코드만 지정) */
+    async function shallowSquat(fixture = SQUAT_60()) {
+      const root = await startWith(fixture);
+      testTracking.user = 'present'; feedFrames = true;
+      testMeasure.value = { currentCodes: ['SQUAT_SHALLOW'], tracking: 'tracking', ignored: false };
+      await advance(1000);
+      return root;
+    }
+    const repSends = () => sends('REP_FEEDBACK');
+
+    test('T212-1. 서버 연결: REP_FEEDBACK + 3초 무응답 대체(기존 로컬 문구), 즉시 로컬 재생 없음, 기존 10초 간격 유지', async () => {
+      connected = true;
+      const root = await shallowSquat();
+      assert.equal(repSends().length, 1);
+      const [{ event, fallback }] = repSends();
+      assert.deepEqual([event.feedbackCode, fallback.text, fallback.timeoutMs], ['SHALLOW_RANGE', SHALLOW_TEXT, 3000]);
+      assert.equal(speeches('REP_FEEDBACK').length, 0);
+      assert.equal(fallback.canPlay(), true, '운동 수행 중: 대체 가능');
+      await advance(5000);
+      assert.equal(repSends().length, 1, '같은 피드백 즉시 반복 요청 없음(10초 간격)');
+      await advance(5500);
+      assert.equal(repSends().length, 2);
+      await unmount(root);
+    });
+
+    test('T212-2. 서버 미연결: 기존 로컬 문구 즉시(운동 수행 중)', async () => {
+      const root = await shallowSquat();
+      assert.deepEqual(speeches('REP_FEEDBACK').map((e) => e.text), [SHALLOW_TEXT]);
+      await unmount(root);
+    });
+
+    test('T212-3. 대체 대기 중 수동 일시정지 → 음성 중단, 대체 무효', async () => {
+      connected = true;
+      const root = await shallowSquat();
+      const [{ fallback }] = repSends();
+      const stops = ttsLog.filter((e) => e.op === 'stop').length;
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      assert.ok(ttsLog.filter((e) => e.op === 'stop').length > stops);
+      assert.equal(fallback.canPlay(), false);
+      await unmount(root);
+    });
+
+    test('T212-4. 대체 대기 중 자동 일시정지(LOST) → 대체 무효', async () => {
+      connected = true;
+      const root = await shallowSquat();
+      const [{ fallback }] = repSends();
+      testTracking.user = 'lost';
+      await advance(2250);
+      assert.ok(isAutoPauseScreen());
+      assert.equal(fallback.canPlay(), false, 'LOST 중 대체 금지');
+      await unmount(root);
+    });
+
+    test('T212-5. 대체 대기 중 세트 종료·휴식 진입 → 대체 무효, 타이머·단계 진행은 TTS와 무관', async () => {
+      connected = true;
+      const root = await shallowSquat(routine({ exerciseId: 'squat', measurementType: 'REPS', sets: [{ reps: 3 }, { reps: 3 }] }));
+      const [{ fallback }] = repSends();
+      const before = remaining();
+      await advance(1000);
+      assert.equal(remaining(), before - 1, 'TTS 대기 중에도 운동 타이머 진행');
+      testMeasure.summary = { count: 3 };
+      await measure({ count: 3 });
+      assert.equal(ui.stage.phase.kind, 'resting', '세트 종료(TTS가 막지 않음)');
+      assert.equal(fallback.canPlay(), false, '휴식 중 이전 세트 교정 금지');
+      await unmount(root);
+    });
+  });
+  describe('8-5 GGZJ-213 신체 인식 실패 안내', () => {
+    const LOST_TEXT = '카메라에 전신이 감지되지 않습니다.';
+    const lostSpeeches = () => speeches('BODY_LOST');
+
+    test('T213-1. TRACKING → LOST: 기존 음성 중단 후 안내 1회, LOST 지속 중 반복 없음', async () => {
+      const { root } = await loseAt23s();
+      assert.deepEqual(lostSpeeches().map((e) => e.text), [LOST_TEXT]);
+      assert.equal(ttsLog[ttsLog.indexOf(lostSpeeches()[0]) - 1].op, 'stop');
+      await advance(30 * 1000);
+      assert.equal(lostSpeeches().length, 1);
+      await unmount(root);
+    });
+
+    test('T213-2. LOST → RECOVERING → 다시 LOST(같은 장애 구간): 추가 안내 없음, 복귀 음성 없음', async () => {
+      const { root } = await loseAt23s();
+      await recoverToCountdown();
+      testTracking.user = 'lost';
+      await advance(250);
+      assert.ok(isAutoPauseScreen(), 'HARNESS: 복귀 중 재이탈');
+      await recoverToCountdown();
+      testTracking.user = 'lost';
+      await advance(250);
+      assert.equal(lostSpeeches().length, 1);
+      const before = ttsLog.filter((e) => e.op === 'speech' || e.op === 'mp3').length;
+      await recoverToCountdown();
+      await advance(5 * 1000);
+      assert.equal(ui.stage.pause, 'none', 'HARNESS: 정상 운동 복귀');
+      assert.equal(ttsLog.filter((e) => e.op === 'speech' || e.op === 'mp3').length, before, '재인식 성공 음성·복귀 효과음 없음');
+      await unmount(root);
+    });
+
+    test('T213-3. 정상 운동 복귀(active) 후 새 LOST: 다시 1회 안내', async () => {
+      const { root } = await loseAt23s();
+      await recoverToCountdown();
+      await advance(5 * 1000);
+      assert.equal(ui.stage.pause, 'none');
+      await advance(3000); // 정상 수행
+      testTracking.user = 'lost';
+      await advance(2250);
+      assert.ok(isAutoPauseScreen());
+      assert.equal(lostSpeeches().length, 2);
+      await unmount(root);
+    });
+
+    test('T213-4. 수동 일시정지 중 이탈: LOST 안내 없음', async () => {
+      const root = await startWith(SQUAT_60());
+      testTracking.user = 'present'; feedFrames = true;
+      await advance(3000);
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      testTracking.user = 'lost';
+      await advance(5000);
+      assert.equal(lostSpeeches().length, 0, '수동 일시정지 중 이탈은 자동 일시정지 안내 대상 아님');
+      await unmount(root);
+    });
+
+    test('T213-4b. LOST 중 수동 일시정지 → 재개 중 재이탈: active 복귀 전이라 같은 장애 구간(추가 안내 없음)', async () => {
+      const { root } = await loseAt23s();
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      assert.equal(ui.stage.pause, 'paused');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      await advance(3000);
+      assert.equal(lostSpeeches().length, 1, 'active 복귀 전이라 같은 장애 구간');
+      await unmount(root);
+    });
+
+    test('T213-5. 세트 전환: 이전 세트 장애 구간이 다음 세트로 넘어가지 않음(다음 세트 LOST 안내 1회)', async () => {
+      const fixture = routine({ exerciseId: 'squat', measurementType: 'REPS', sets: [{ reps: 3 }, { reps: 3 }] });
+      const { root } = await loseAt23s(fixture);
+      await recoverToCountdown();
+      await advance(5 * 1000);
+      testMeasure.summary = { count: 3 };
+      await measure({ count: 3 });
+      testMeasure.value = null; testMeasure.summary = null;
+      await until(at('exercising', 0, 2));
+      testTracking.user = 'present'; feedFrames = true;
+      await advance(3000);
+      testTracking.user = 'lost';
+      await advance(2250);
+      assert.ok(isAutoPauseScreen());
+      assert.equal(lostSpeeches().length, 2);
+      await unmount(root);
+    });
+
+    test('T213-6. 언마운트(운동 종료·이탈) 시 음성 정리(stop), 이후 LOST 안내 없음', async () => {
+      const { root } = await loseAt23s();
+      const count = ttsLog.length;
+      await unmount(root);
+      assert.ok(ttsLog.slice(count).some((e) => e.op === 'stop'), '언마운트 시 stop');
+      assert.equal(lostSpeeches().length, 1);
+    });
+  });
+  describe('8-6 GGZJ-214 종목 간 휴식 안내', () => {
+    const restSpeeches = () => speeches('EXERCISE_INTRO').filter((e) => e.text.includes(REST_TEXT));
+
+    test('T214-1. 종목 간 휴식 진입 시 1회: 휴식 안내 → 다음 종목 이름(한 발화) → onDone 후 팁, 일시정지·재개로 effect가 다시 돌아도 중복 없음', async () => {
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      assert.equal(restSpeeches().length, 1);
+      assert.equal(restSpeeches()[0].text, `${REST_TEXT} 다음 운동은 plank입니다.`, '휴식 안내와 이름을 한 발화로 순서대로');
+      await done(restSpeeches()[0]);
+      assert.deepEqual(speeches('EXERCISE_START').map((e) => e.text).at(-1), PLANK_TIP);
+      await emitAppState('background');
+      await emitAppState('active');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      await advance(1000);
+      assert.equal(restSpeeches().length, 1, '같은 phase effect 재실행에도 1회');
+      assert.equal(sends('EXERCISE_START').filter((e) => e.event.exerciseId === 'plank').length, 1);
+      await unmount(root);
+    });
+
+    test('T214-2. 세트 간 휴식·같은 종목 다음 세트 준비: 휴식 안내 없음(SET_FEEDBACK만 기존대로)', async () => {
+      const root = await mountReady(tipRoutine());
+      testMeasure.summary = { count: 3 };
+      await until(at('exercising', 0, 1));
+      await measure({ count: 3 });
+      assert.equal(ui.stage.phase.kind, 'resting');
+      assert.equal(sends('SET_FEEDBACK').length, 1, '기존 SET_FEEDBACK 유지');
+      await until(at('exercising', 0, 2));
+      assert.equal(restSpeeches().length, 0);
+      await unmount(root);
+    });
+
+    test('T214-3. SET_FEEDBACK 직후 종목 간 안내: 안내 전에 stop으로 SET_FEEDBACK 대기 응답 무효(겹침 방지)', async () => {
+      connected = true;
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      const lastSetFeedback = sends('SET_FEEDBACK').at(-1);
+      const rest = restSpeeches()[0];
+      const between = ttsLog.slice(ttsLog.indexOf(lastSetFeedback) + 1, ttsLog.indexOf(rest));
+      assert.ok(between.some((e) => e.op === 'stop'), 'SET_FEEDBACK 대기 → stop → 휴식 안내');
+      await unmount(root);
+    });
+
+    test('T214-4. 종목 간 휴식이 짧으면 핵심 팁 > 다음 종목 이름 > 휴식 안내 순으로 남김(휴식시간 설정 그대로)', async () => {
+      const root = await mountReady(tipRoutine({ interRest: 6 }));
+      await toInterExerciseRest();
+      assert.equal(ui.hud.seconds <= 6, true, 'interExerciseRestSeconds 그대로');
+      const intros = speeches('EXERCISE_INTRO');
+      assert.equal(intros.at(-1).text, '다음 운동은 plank입니다.', '휴식 안내는 생략, 이름은 유지');
+      assert.equal(restSpeeches().length, 0);
+      await done(intros.at(-1));
+      assert.equal(speeches('EXERCISE_START').at(-1).text, PLANK_TIP, '핵심 팁 유지');
+      await unmount(root);
+    });
+
+    test('T214-5. 휴식 안내 재생 중 운동 시작 → 이후 onDone이 와도 다음 종목 팁 미요청', async () => {
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      const rest = restSpeeches()[0];
+      await until(at('exercising', 1, 1));
+      await done(rest);
+      assert.equal(sends('EXERCISE_START').filter((e) => e.event.exerciseId === 'plank').length, 0);
+      await unmount(root);
+    });
+
+    test('T214-6. 마지막 종목 종료: 종목 간 휴식 안내 없음, 기존 WORKOUT_FINISH 유지', async () => {
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      await until(at('exercising', 1, 1));
+      testTracking.user = 'present'; feedFrames = true;
+      testMeasure.summary = { holdSeconds: 20 };
+      await until(() => ui.stage === null || ui.completeRenders > 0 || sends('WORKOUT_FINISH').length > 0 || ui.stage.phase.kind === 'completed', 200);
+      await advance(1000);
+      assert.equal(restSpeeches().length, 1, '마지막 종목 뒤 휴식 안내 추가 없음');
+      assert.equal(sends('WORKOUT_FINISH').length, 1, '기존 WORKOUT_FINISH');
+      await unmount(root);
+    });
+  });
+  describe('8-8 SET_FEEDBACK 정상 응답 후 종목 간 안내', () => {
+    const awaits = () => ttsLog.filter((e) => e.op === 'await');
+
+    test('T88-1. 종목 종료: SET_FEEDBACK 응답을 기다린 뒤(최대 3초, 준비시간 예약) 휴식 안내 → 이름 → 팁, 기다리는 동안 stop·안내 없음', async () => {
+      connected = true; holdReply = true;
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      const lastSetFeedback = sends('SET_FEEDBACK').at(-1);
+      const [wait] = awaits();
+      assert.equal(wait.type, 'SET_FEEDBACK');
+      assert.equal(wait.limits.replyMs, 3000);
+      const reserve = PLANK_TIP.length / 6 + '다음 운동은 plank입니다.'.length / 6 + 3;
+      assert.equal(wait.limits.maxMs, Math.floor((25 - reserve) * 1000), '다음 종목 이름·팁·팁 서버 대기 시간을 남김');
+      const after = ttsLog.slice(ttsLog.indexOf(lastSetFeedback) + 1);
+      assert.equal(after.some((e) => e.op === 'stop'), false, 'SET_FEEDBACK 응답 기회를 지우지 않음');
+      assert.equal(restOrIntro().length, 1, '대기 중에는 첫 종목 안내 외 추가 안내 없음');
+      assert.equal(ui.hud.seconds, 25, '휴식시간 그대로');
+      await act(async () => { wait.next(); }); await settle();
+      const rest = speeches('EXERCISE_INTRO').at(-1);
+      assert.equal(rest.text, `${REST_TEXT} 다음 운동은 plank입니다.`);
+      assert.equal(ttsLog[ttsLog.indexOf(rest) - 1].op, 'stop', '안내 직전 남은 피드백 정리(동시 재생 없음)');
+      await done(rest);
+      assert.equal(sends('EXERCISE_START').at(-1).event.exerciseId, 'plank');
+      await unmount(root);
+    });
+
+    test('T88-2. 대기 중 카운트다운 종료(운동 시작) → 늦게 next가 와도 준비 안내 미재생, 시작 효과음은 정상', async () => {
+      connected = true; holdReply = true;
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      const [wait] = awaits();
+      const sounds = mp3s().length;
+      await until(at('exercising', 1, 1));
+      assert.equal(mp3s().length, sounds + 1, '다음 종목 시작 효과음');
+      await act(async () => { wait.next(); }); await settle();
+      assert.equal(restOrIntro().length, 1, '이전 준비 안내 재생 안 함');
+      assert.equal(sends('EXERCISE_START').filter((e) => e.event.exerciseId === 'plank').length, 0);
+      await unmount(root);
+    });
+
+    test('T88-3. 대기 중 일시정지(백그라운드) → stop, 이후 next가 와도 안내 없음', async () => {
+      connected = true; holdReply = true;
+      const root = await mountReady(tipRoutine());
+      await toInterExerciseRest();
+      const [wait] = awaits();
+      const stops = ttsLog.filter((e) => e.op === 'stop').length;
+      await emitAppState('background');
+      assert.ok(ttsLog.filter((e) => e.op === 'stop').length > stops);
+      await act(async () => { wait.next(); }); await settle();
+      assert.equal(restOrIntro().length, 1);
+      await unmount(root);
+    });
+
+    test('T88-4. 짧은 종목 간 휴식: 이름·팁 시간이 모자라면 SET_FEEDBACK을 기다리지 않음(maxMs ≤ 0)', async () => {
+      connected = true;
+      const root = await mountReady(tipRoutine({ interRest: 6 }));
+      await toInterExerciseRest();
+      assert.ok(awaits()[0].limits.maxMs <= 0);
+      await unmount(root);
+    });
+
+    test('T88-5. 같은 종목 세트 종료: 대기·안내 없이 SET_FEEDBACK이 휴식 중 재생될 수 있음(다음 세트 시작 때만 stop)', async () => {
+      connected = true;
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      testMeasure.summary = { count: 3 };
+      await until(at('exercising', 0, 1));
+      await measure({ count: 3 });
+      const feedback = sends('SET_FEEDBACK')[0];
+      await until(at('countdown', 0, 2));
+      assert.equal(awaits().length, 0);
+      assert.equal(ttsLog.slice(ttsLog.indexOf(feedback) + 1).some((e) => e.op === 'stop'), false, '휴식·준비 중 피드백을 끊지 않음');
+      await until(at('exercising', 0, 2));
+      const stopAt = ttsLog.findIndex((e, i) => i > ttsLog.indexOf(feedback) && e.op === 'stop');
+      assert.ok(stopAt > 0 && ttsLog[stopAt + 1].op === 'mp3', '다음 세트 시작: 이전 피드백 정리 → 효과음');
+      await unmount(root);
+    });
+
+    test('T88-6. 첫 종목은 SET_FEEDBACK 대기 없음', async () => {
+      const root = await mountReady(tipRoutine());
+      assert.equal(awaits().length, 0);
+      assert.equal(speeches('EXERCISE_INTRO').length, 1);
+      await unmount(root);
+    });
+
+    function restOrIntro() { return speeches('EXERCISE_INTRO'); }
   });
 });

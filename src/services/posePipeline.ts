@@ -109,7 +109,7 @@ export function createExerciseAnalyzer(routineExerciseId: string, measurementTyp
  */
 export function createPosePipeline(options: {
   analyzer: PoseAnalyzer; owner: string; sessionId: string; routineSetId: string; resultId: string;
-  isOwner: () => boolean; sendCoach: (event: CoachingEvent) => boolean; speak: (text: string) => void;
+  isOwner: () => boolean; sendCoach: (event: CoachingEvent, fallbackText: string) => boolean; speak: (text: string) => void;
 }) {
   const coach = createPoseCoach(options.sendCoach, options.speak);
   const controller = new ExerciseSessionController({

@@ -15,7 +15,8 @@ export interface PoseFrameResult {
   currentCodes: string[]; lastRepetition: { number: number | null; codes: string[] } | null;
 }
 /** Ignore unsupported codes and tracking loss; one utterance per interval across all codes. */
-export function createPoseCoach(send: (event: CoachingEvent) => boolean, speak: (text: string) => void,
+/** send의 fallbackText: 전송은 됐지만 서버가 응답하지 않을 때 쓸 로컬 문구(호출부가 대기 한도·유효성을 정한다) */
+export function createPoseCoach(send: (event: CoachingEvent, fallbackText: string) => boolean, speak: (text: string) => void,
   now: () => number = Date.now, intervalMs = 10000) {
   let lastAt = -Infinity;
   let lastRep: number | null = null;
@@ -28,7 +29,7 @@ export function createPoseCoach(send: (event: CoachingEvent) => boolean, speak: 
       const match = [...frame.currentCodes, ...repCodes].map(code => FEEDBACK[code]).find(Boolean);
       if (!match || now() - lastAt < intervalMs) return;
       lastAt = now();
-      if (!send({ eventType: 'REP_FEEDBACK', exerciseId: frame.exercise, feedbackCode: match.code })) speak(match.text);
+      if (!send({ eventType: 'REP_FEEDBACK', exerciseId: frame.exercise, feedbackCode: match.code }, match.text)) speak(match.text);
     },
   };
 }
