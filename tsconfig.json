@@ -1,6 +1,7 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "strict": true,
     "paths": {
       "@/*": [
@@ -8,6 +9,9 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "barofit-pose-camera": [
+        "./modules/barofit-pose-camera/src/index.ts"
       ]
     }
   },
