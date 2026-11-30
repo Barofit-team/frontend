@@ -137,7 +137,7 @@ export default function LoginScreen() {
   return (
     <View style={styles.screen}>
       <Image
-        source={require('@/assets/images/auth-background.svg')}
+        source={require('@/assets/images/auth/auth-background.svg')}
         style={StyleSheet.absoluteFill}
         contentFit="fill"
         accessibilityElementsHidden
@@ -157,7 +157,7 @@ export default function LoginScreen() {
             accessible={false}
           >
             <Image
-              source={require('@/assets/images/login-glass.png')}
+              source={require('@/assets/images/auth/login-glass.png')}
               style={styles.heroImage}
               contentFit="fill"
               accessibilityElementsHidden
@@ -178,7 +178,7 @@ export default function LoginScreen() {
               accessibilityLabel="카카오 로그인"
               accessibilityState={{ disabled: submitting }}
             >
-              <Image source={require('@/assets/images/social-kakao.svg')} style={styles.providerIcon} />
+              <Image source={require('@/assets/images/auth/social-kakao.svg')} style={styles.providerIcon} />
               <Text style={styles.socialButtonText}>카카오 로그인</Text>
             </TouchableOpacity>
 
@@ -191,7 +191,7 @@ export default function LoginScreen() {
               accessibilityLabel="Google 계정으로 로그인"
               accessibilityState={{ disabled: submitting }}
             >
-              <Image source={require('@/assets/images/social-google.svg')} style={styles.providerIcon} />
+              <Image source={require('@/assets/images/auth/social-google.svg')} style={styles.providerIcon} />
               <Text style={styles.socialButtonText}>Google 계정으로 로그인</Text>
             </TouchableOpacity>
           </View>

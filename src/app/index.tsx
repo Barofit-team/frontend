@@ -74,7 +74,7 @@ export default function Index() {
     <View style={styles.container}>
       <StatusBar style="light" />
       <Image
-        source={require('@/assets/images/splash-logo.svg')}
+        source={require('@/assets/images/splash/splash-logo.svg')}
         style={styles.logo}
         contentFit="contain"
         accessibilityLabel="Barofit"
