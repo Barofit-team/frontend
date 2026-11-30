@@ -27,6 +27,8 @@ import {
   type SessionPhase,
 } from '@/components/workout-session/sessionFlow';
 import { WorkoutCompleteView } from '@/components/workout-session/WorkoutCompleteView';
+import { DIRECTION_TTS_TEXT, nextDirectionSegment, planExerciseIntro, type DirectionSegment } from '@/components/workout-session/sessionAnnouncement';
+import { poseBodyView } from '@/services/poseExerciseIds';
 import { createWorkoutSessionDraft, type WorkoutSessionSync, type WorkoutStatus } from '@/services/workoutSessionService';
 import { clearLocalWorkout, flushWorkoutQueue, getLocalWorkout, pendingCount, queueSession, savePosition, settleStaleWorkout } from '@/services/offlineWorkout';
 import { kstDateOf, kstDateOfIso } from '@/services/kstDate';
@@ -166,18 +168,35 @@ export default function WorkoutSessionScreen() {
     else pendingCameraReadyAction.current = action;
   }, []);
   /**
-   * 종목 첫 세트 시작 카운트다운 안내(phase당 1회): (종목 간이면 휴식 안내 +) 종목 이름 → 핵심 팁(EXERCISE_START 서버 TTS).
+   * 종목 첫 세트 시작 카운트다운 안내(phase당 1회): (종목 간이면 휴식 안내 +) [종목 이름] [촬영 방향] → 핵심 팁(EXERCISE_START 서버 TTS).
    * 앞 발화가 끝난 뒤(onDone) 팁을 요청해 서로 끊지 않는다. 서버 미연결·무응답(COACH_REPLY_TIMEOUT_MS)이면 남은 준비시간 안에
-   * 읽을 수 있을 때만 introTtsText를 로컬로 읽는다. 준비시간이 짧으면 핵심 팁 > 종목 이름 > 휴식 안내 순으로 남긴다.
+   * 읽을 수 있을 때만 introTtsText를 로컬로 읽는다. 선정 규칙(이슈 #96 D1·D3, 팁 > 이름 = 방향 > 휴식)은 planExerciseIntro.
    * 카운트다운이 끝나거나(운동 시작) 일시정지되면 남은 안내는 재생하지 않는다. 타이머는 건드리지 않는다.
    */
   const announcedPhaseId = useRef<number | null>(null);
+  /** 이슈 #96 D4: 같은 촬영 방향 구간의 방향 음성 정상 완료 여부. 화면(세션)마다 새로 시작한다(홈 이어하기 = 새 화면) */
+  const directionSegment = useRef<DirectionSegment>({ view: null, done: false });
+  /** 이슈 #96 D6: 홈에서 이어하기면 복원 후 첫 준비시간에 방향을 다시 안내한다(일시정지 복귀는 해당 없음) */
+  const resumeDirectionPending = useRef(resumeDraft.current !== null);
+  /** 이번 종목의 방향 음성이 필요하면 문구, 아니면 ''. 구간 상태도 갱신한다 */
+  const directionFor = useCallback((exerciseId: string) => {
+    const view = poseBodyView(exerciseId);
+    const next = nextDirectionSegment(directionSegment.current, view);
+    directionSegment.current = next.segment;
+    return { view, text: next.needed && view ? DIRECTION_TTS_TEXT[view] : '' };
+  }, []);
+  /** 끝까지 재생된 방향 안내만 구간 완료로 기록한다(생략·오류·중단은 다음 종목 첫 준비에서 다시 시도) */
+  const markDirectionDone = useCallback((view: string | null, completed: boolean) => {
+    if (completed && view !== null && directionSegment.current.view === view) directionSegment.current = { view, done: true };
+  }, []);
   const announceExercise = useCallback((target: SessionPhase) => {
     if (target.kind !== 'countdown' || target.set !== 1 || announcedPhaseId.current === target.id) return;
     const exercise = snapshot?.exercises[target.exerciseIndex];
     if (!exercise) return;
     announcedPhaseId.current = target.id;
+    resumeDirectionPending.current = false;
     const tip = exercise.introTtsText?.trim() ?? '';
+    const direction = directionFor(exercise.exerciseId);
     const isCurrent = () => phaseRef.current.id === target.id && pauseRef.current === 'none';
     const fits = (text: string) => speechSeconds(text) <= remainingRef.current;
     const sendTip = () => {
@@ -187,23 +206,23 @@ export default function WorkoutSessionScreen() {
         { text: tip, timeoutMs: COACH_REPLY_TIMEOUT_MS, canPlay: () => isCurrent() && fits(tip) });
       if (!sent && fits(tip)) tts.playSpeech(tip, 'EXERCISE_START');
     };
-    // introTtsText에 이미 종목 이름이 있으면 이름을 다시 읽지 않는다
-    const name = tip.includes(exercise.name) ? '' : `${target.exerciseIndex > 0 ? '다음' : '첫'} 운동은 ${exercise.name}입니다.`;
-    const rest = target.exerciseIndex > 0 ? INTER_EXERCISE_REST_TTS_TEXT : '';
+    // introTtsText에 이미 종목 이름이 있으면 팁이 선정될 때만 이름을 다시 읽지 않는다(팁이 빠지면 별도 이름)
+    const plan = (remainingSeconds: number) => planExerciseIntro({
+      remainingSeconds, tip, speechSeconds, nameInTip: tip.includes(exercise.name),
+      name: `${target.exerciseIndex > 0 ? '다음' : '첫'} 운동은 ${exercise.name}입니다.`,
+      direction: direction.text, rest: target.exerciseIndex > 0 ? INTER_EXERCISE_REST_TTS_TEXT : '',
+    });
     const start = () => {
       if (!isCurrent()) return;
-      let budget = remainingRef.current - speechSeconds(tip);
-      const keep = (text: string) => {
-        if (!text || speechSeconds(text) > budget) return '';
-        budget -= speechSeconds(text);
-        return text;
-      };
-      const keptName = keep(name);
-      const lead = [keep(rest), keptName].filter(Boolean).join(' ');
-      devLog('TTS', `종목 안내 phase#${target.id}`, { remainingSeconds: remainingRef.current, lead, tip: Boolean(tip) });
+      const selected = plan(remainingRef.current);
+      devLog('TTS', `종목 안내 phase#${target.id}`, { remainingSeconds: remainingRef.current, ...selected });
       useTtsStore.getState().stop(); // 남은 세트 피드백·늦은 응답 정리
-      if (lead) useTtsStore.getState().playSpeech(lead, 'EXERCISE_INTRO', sendTip);
-      else sendTip();
+      const afterLead = (completed: boolean) => {
+        if (selected.direction) markDirectionDone(direction.view, completed);
+        if (selected.tip) sendTip();
+      };
+      if (selected.lead) useTtsStore.getState().playSpeech(selected.lead, 'EXERCISE_INTRO', afterLead);
+      else if (selected.tip) sendTip();
     };
     if (target.exerciseIndex === 0) {
       start();
@@ -211,10 +230,11 @@ export default function WorkoutSessionScreen() {
     }
     // 종목 간: 직전 세트 SET_FEEDBACK이 3초 안에 오면 끝까지 들은 뒤 안내. 다음 종목 이름·팁(+팁 서버 대기)을 읽을 시간이
     // 모자라기 전에는 대기·재생을 끝내고 넘어간다. 로컬 SET_FEEDBACK 문구는 만들지 않는다
-    const reserveSeconds = speechSeconds(tip) + speechSeconds(name) + (tip ? COACH_REPLY_TIMEOUT_MS / 1000 : 0);
+    const reserved = plan(remainingRef.current);
+    const reserveSeconds = reserved.reservedSeconds + (reserved.tip ? COACH_REPLY_TIMEOUT_MS / 1000 : 0);
     const maxMs = Math.floor((remainingRef.current - reserveSeconds) * 1000);
     useTtsStore.getState().awaitReply('SET_FEEDBACK', { replyMs: COACH_REPLY_TIMEOUT_MS, maxMs }, start);
-  }, [snapshot]);
+  }, [snapshot, directionFor, markDirectionDone]);
   useEffect(() => {
     if (!cameraReady) return;
     const action = pendingCameraReadyAction.current;
@@ -472,6 +492,18 @@ export default function WorkoutSessionScreen() {
     if (!sessionReady || !cameraReady || pause !== 'none' || phase.kind !== 'countdown' || phase.set !== 1 || phase.exerciseIndex === 0) return;
     announceExercise(phase);
   }, [phase, pause, sessionReady, cameraReady, announceExercise]);
+  // 이슈 #96 D6: 홈에서 이어하기 후 첫 준비시간에 현재 종목 방향만 다시 안내(이름·팁 이어하기 생략은 기존 그대로).
+  // 종목 간 첫 세트 준비는 위 announceExercise가 방향까지 안내한다. 운동·휴식 중에 복원되면 다음 준비시간까지 기다린다(운동 중 준비 음성 없음)
+  useEffect(() => {
+    if (!resumeDirectionPending.current || !sessionReady || !cameraReady || pause !== 'none' || phase.kind !== 'countdown') return;
+    if (phase.set === 1 && phase.exerciseIndex > 0) return;
+    resumeDirectionPending.current = false;
+    const exercise = snapshot?.exercises[phase.exerciseIndex];
+    if (!exercise) return;
+    const direction = directionFor(exercise.exerciseId);
+    if (!direction.text || speechSeconds(direction.text) > remainingRef.current) return;
+    useTtsStore.getState().playSpeech(direction.text, 'EXERCISE_DIRECTION', completed => markDirectionDone(direction.view, completed));
+  }, [phase, pause, sessionReady, cameraReady, snapshot, directionFor, markDirectionDone]);
   /**
    * 신체 인식 실패(자동 일시정지 LOST) 안내: 장애 구간당 1회. 자세 조언·늦은 응답을 끊고 고정 문구를 로컬 Speech로 안내한다.
    * 장애 구간은 Controller가 다시 active(정상 운동)가 되거나 새 세트(Controller 없음)가 될 때만 끝난다.
@@ -981,6 +1013,10 @@ export default function WorkoutSessionScreen() {
           ? (serverSession.current?.session.routineSnapshot ?? snapshot)?.exercises[current.exerciseIndex]?.preparation?.trim() || null
           : null}
         recognitionGuide={current.kind === 'exercising' && waitingForPose ? recognitionGuideText(recognitionReason) : null}
+        // 이슈 #96: 준비 카운트다운 HUD 촬영 방향(음성 생략 여부와 무관, 같은 종목 다음 세트 포함). 미지원 종목은 null → 타이머만
+        direction={current.kind === 'countdown'
+          ? poseBodyView((serverSession.current?.session.routineSnapshot ?? snapshot)?.exercises[current.exerciseIndex]?.exerciseId ?? '')
+          : null}
         getPauseSummary={() => {
           const spent = currentElapsed();
           const time = {
