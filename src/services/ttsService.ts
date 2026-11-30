@@ -10,7 +10,9 @@ import { tokenStorage } from '@/services/tokenStorage';
  */
 export async function playLocalMp3(
   assetModule: AudioSource,
-  text = '로컬 샘플 MP3 출력'
+  text = '로컬 샘플 MP3 출력',
+  /** asset 준비 후 재생 직전에 확인. false면 재생하지 않는다(준비 중 단계가 바뀌었거나 다른 음성이 시작됨) */
+  canPlay?: () => boolean,
 ): Promise<void> {
   try {
     if (typeof assetModule === 'number') {
@@ -18,12 +20,14 @@ export async function playLocalMp3(
       if (!asset.localUri) {
         await asset.downloadAsync();
       }
+      if (canPlay && !canPlay()) return;
       const resolvedUri = asset.localUri || asset.uri;
       if (resolvedUri) {
         await useTtsStore.getState().playAudio({ uri: resolvedUri }, text, 'LOCAL_MP3');
         return;
       }
     }
+    if (canPlay && !canPlay()) return;
     await useTtsStore.getState().playAudio(assetModule, text, 'LOCAL_MP3');
   } catch (err) {
     if (__DEV__) console.warn('[TTS] playLocalMp3 error, fallback to Speech:', err);
