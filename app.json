@@ -39,7 +39,7 @@
           "backgroundColor": "#3677F8",
           "android": {
             "backgroundColor": "#3677F8",
-            "image": "./assets/images/splash-empty.png",
+            "image": "./assets/images/splash/splash-empty.png",
             "imageWidth": 1
           }
         }
