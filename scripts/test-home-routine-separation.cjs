@@ -142,6 +142,7 @@ function renderHome({ assigned, edited = [], session = null, rec = recommendatio
     '@/stores/useWeeklyPlanStore': { useWeeklyPlanStore: week },
     '@/stores/useTodayRoutineStore': { useTodayRoutineStore: { getState: () => ({ resetAllSessions:()=>captured.push(['reset']),setPlan: (...args) => captured.push(['plan', ...args]) }) } },
     '@/stores/useWorkoutDraftStore': { useWorkoutDraftStore: Object.assign(selector => selector({ draft: session ? { routineId: session.id, sessionId:'paused-session' } : null }), {getState:()=>({draft:{sessionId:'paused-session'},clearDraft:()=>captured.push(['clearDraft'])})}) },
+    '@/stores/useWorkoutResultStore': { useWorkoutResultStore: { getState: () => ({ openApiSession: (...args) => captured.push(['openApiSession', ...args]) }) } },
   };
   for (const name of ['RecommendationCard', 'RoutineBrowseSection', 'RoutinePickerSheet', 'WeeklyGoalIndicator', 'WeeklyGoalNotice', 'StopWorkoutSheet']) {
     mocks[`@/components/home/${name}`] = { [name]: name };
@@ -212,6 +213,13 @@ test('actual home: completion is integrated into the main card and opens the sel
   assert.equal(pendingRecord.main.completed, true);
   pendingRecord.main.onPress();
   assert.equal(pendingRecord.captured[0][1].pathname, '/record');
+  // When the record's sessionId is already known, "리포트 보기" opens the report directly
+  // instead of only navigating to the records calendar.
+  const withSession = renderHome({ assigned: saved, edited: [saved], completed: true,
+    completedRecord: { routineName: '실제 완료 루틴', exerciseCount: 1, durationSeconds: 45, estimatedKcal: 1, sessionId: 'session-42', date: '2026-11-30' } });
+  withSession.main.onPress();
+  assert.deepEqual(withSession.captured[0], ['openApiSession', 'session-42', 'record', '2026-11-30']);
+  assert.deepEqual(withSession.captured[1], ['push', '/workout-result', { dangerouslySingular: true }]);
   const missing = renderHome({ assigned: saved, edited: [saved], rec: null });
   assert.equal(missing.main.title, undefined);
   assert.equal(missing.browse.routines.length, 1);

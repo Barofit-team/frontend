@@ -40,6 +40,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useWeeklyPlanStore } from '@/stores/useWeeklyPlanStore';
 import { useWorkoutDraftStore } from '@/stores/useWorkoutDraftStore';
+import { useWorkoutResultStore } from '@/stores/useWorkoutResultStore';
 import type {
   BackendRoutineDetail,
   WeeklyGoalProgress,
@@ -194,6 +195,16 @@ export default function HomeScreen() {
       });
     return () => { active = false; };
   }, [owner, selectedDate, dayCompleted, completedScope]));
+  const openCompletedReport = useCallback(() => {
+    // completedRecord는 sessionId가 있는 레코드만 들어오므로(위 fetch 필터 참고), 있으면 바로 리포트로
+    // 이동한다. 아직 로딩 중이거나(네트워크 지연) 못 찾은 경우에만 기존처럼 기록 탭으로 보낸다.
+    if (completedRecord?.sessionId) {
+      useWorkoutResultStore.getState().openApiSession(completedRecord.sessionId, 'record', selectedDate);
+      router.push('/workout-result', { dangerouslySingular: true });
+      return;
+    }
+    router.push({ pathname: '/record', params: { date: selectedDate } });
+  }, [completedRecord, selectedDate]);
   const cardAction = dayCompleted ? '리포트 보기' : hasDraft ? '운동 재개하기' : '루틴 미리보기';
   const snapshot = hasDraft ? localSnapshot : null;
   const cardTitle = dayCompleted ? completedRecord?.routineName : hasDraft ? localSnapshot?.name : recommendation?.title;
@@ -329,9 +340,7 @@ export default function HomeScreen() {
             completed={dayCompleted}
             paused={hasDraft}
             onStop={()=>setStopVisible(true)}
-            onPress={dayCompleted
-              ? () => router.push({ pathname: '/record', params: { date: selectedDate } })
-              : () => void openRoutine({ kind: 'main' })}
+            onPress={dayCompleted ? openCompletedReport : () => void openRoutine({ kind: 'main' })}
             notice={hasDraft
               ? '오늘 진행 중인 루틴이 있어요.'
               : '가볍게 시작할 수 있는 루틴으로 준비했어요.'}
