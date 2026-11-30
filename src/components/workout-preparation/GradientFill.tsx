@@ -1,7 +1,8 @@
 /**
- * 세로 그라데이션 배경. 그라데이션 패키지(네이티브 재빌드 필요) 없이 얇은 띠를 겹쳐 근사합니다.
+ * 네이티브 이미지로 렌더링하는 연속 그라데이션 배경.
  * 부모를 꽉 채우며 터치를 가로채지 않습니다.
  */
+import { Image } from 'expo-image';
 import { memo } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -25,31 +26,19 @@ type GradientFillProps = {
   /** 위 → 아래 색. hex(#RRGGBB) 또는 rgb/rgba */
   from: string;
   to: string;
-  /** 띠 개수. 클수록 부드럽지만 View가 늘어남 */
-  bands?: number;
   style?: StyleProp<ViewStyle>;
+  diagonal?: boolean;
 };
 
-export const GradientFill = memo(function GradientFill({ from, to, bands = 28, style }: GradientFillProps) {
+export const GradientFill = memo(function GradientFill({ from, to, style, diagonal = false }: GradientFillProps) {
   const a = parseColor(from);
   const b = parseColor(to);
-  const rows = [];
-  for (let i = 0; i < bands; i++) {
-    const t = bands === 1 ? 0 : i / (bands - 1);
-    const mix = a.map((v, k) => v + (b[k] - v) * t);
-    rows.push(
-      <View
-        key={i}
-        style={{
-          flex: 1,
-          backgroundColor: `rgba(${Math.round(mix[0])},${Math.round(mix[1])},${Math.round(mix[2])},${mix[3].toFixed(3)})`,
-        }}
-      />
-    );
-  }
+  // Native image rendering avoids CSS-gradient support differences and translucent band seams.
+  const stop = (c: Rgba, offset: number) => `<stop offset="${offset}" stop-color="rgb(${c[0]},${c[1]},${c[2]})" stop-opacity="${c[3]}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="${diagonal ? '1' : '0'}" y2="1">${stop(a, 0)}${stop(b, 1)}</linearGradient></defs><rect width="256" height="256" fill="url(#g)"/></svg>`;
   return (
     <View style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
-      {rows}
+      <Image source={{uri: `data:image/svg+xml;base64,${btoa(svg)}`}} style={StyleSheet.absoluteFill} contentFit="fill" transition={0} />
     </View>
   );
 });

@@ -1,3 +1,4 @@
+import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,16 +13,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  ChevronRightIcon,
-  DumbbellIcon,
-  FlameIcon,
-} from '@/components/home/HomeIcons';
-import { RoutineMetrics } from '@/components/home/RoutineMetrics';
+import { RecommendationCard } from '@/components/home/RecommendationCard';
+import { RoutineBrowseSection } from '@/components/home/RoutineBrowseSection';
+import { homeRoutineTarget, type HomeRoutineRequest } from '@/components/home/homeRoutineState';
 import { RoutinePickerSheet } from '@/components/home/RoutinePickerSheet';
 import { useTodayDate } from '@/hooks/useTodayDate';
+import { WeeklyGoalIndicator } from '@/components/home/WeeklyGoalIndicator';
 import { WeeklyGoalNotice } from '@/components/home/WeeklyGoalNotice';
-import { flushWorkoutQueue, getResumableWorkout, hasCompletedWorkout } from '@/services/offlineWorkout';
+import { DesignFonts, Palette } from '@/constants/designTokens';
+import { useFonts } from 'expo-font';
+import { loadEditedRoutines, type EditedRoutineEntry } from '@/services/editedRoutineStorage';
+import { abandonLocalWorkout, flushWorkoutQueue, getResumableWorkout, hasCompletedWorkout } from '@/services/offlineWorkout';
 import {
   getRoutineTemplateDetail,
   getWeeklyGoalProgress,
@@ -31,20 +33,22 @@ import {
   getMondayOfWeek,
   toIsoDateString,
 } from '@/services/weeklyPlanService';
+import { fetchDailyWorkoutRecords } from '@/services/workoutRecordService';
+import type { DailyWorkoutRecord } from '@/types/workoutRecord';
 import { getDailyWorkoutState } from '@/services/workoutSessionService';
-import { DAILY_DONE_MESSAGE } from '@/services/dailyWorkoutPolicy';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useWeeklyPlanStore } from '@/stores/useWeeklyPlanStore';
 import { useWorkoutDraftStore } from '@/stores/useWorkoutDraftStore';
 import type {
   BackendRoutineDetail,
-  RecommendedRoutineItem,
   WeeklyGoalProgress,
 } from '@/types/weeklyPlan';
 
 export default function HomeScreen() {
+  const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
   const owner = useAuthStore((s) => s.user?.id);
+  const nickname = useAuthStore((s) => s.user?.nickname) || '사용자';
   const {
     weekDays,
     selectedDate,
@@ -67,6 +71,9 @@ export default function HomeScreen() {
   const [localError, setLocalError] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [editedState, setEditedState] = useState<{ scope: string; items: EditedRoutineEntry[]; error: boolean }>({ scope: '', items: [], error: false });
+  const [completedRecordState, setCompletedRecordState] = useState<{ scope: string; record: DailyWorkoutRecord | null; error: boolean }>({ scope: '', record: null, error: false });
+  const [scrollSize, setScrollSize] = useState({ viewport: 0, content: 0 });
   const today = useTodayDate();
   const previousToday = useRef(today);
   useEffect(() => {
@@ -131,54 +138,105 @@ export default function HomeScreen() {
     }, [owner, loadWeeklyPlan, today]),
   );
 
+  const [stopVisible,setStopVisible]=useState(false);
+  const [stopping,setStopping]=useState(false);
+  const stopLock=useRef(false);
+  const stopWorkout=async()=>{
+    if(stopLock.current||!owner||!draft)return;
+    stopLock.current=true;setStopping(true);
+    const sessionId=draft.sessionId;
+    try {
+      await abandonLocalWorkout(owner,sessionId);
+      if(useAuthStore.getState().user?.id!==owner)return;
+      if(useWorkoutDraftStore.getState().draft?.sessionId===sessionId)useWorkoutDraftStore.getState().clearDraft();
+      setLocalSnapshot(null);setStopVisible(false);
+      useTodayRoutineStore.getState().resetAllSessions();
+      void flushWorkoutQueue(owner,()=>useAuthStore.getState().user?.id===owner).catch(()=>{});
+    }catch{Alert.alert('중단하지 못했어요','임시 저장된 운동을 유지했어요. 다시 시도해 주세요.');}
+    finally{stopLock.current=false;setStopping(false);}
+  };
+
   const selectedPlan = planItems.find((p) => p.date === selectedDate);
+  const editedScope = owner ? `${owner}:${selectedDate}` : '';
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    if (!owner) return;
+    void loadEditedRoutines(owner, selectedDate, selectedPlan?.routineSnapshot, selectedPlan ? {
+      durationMinutes: selectedPlan.durationMinutes, calories: selectedPlan.calories,
+    } : undefined)
+      .then(items => { if (active && useAuthStore.getState().user?.id === owner) setEditedState({ scope: editedScope, items, error: false }); })
+      .catch(() => {
+        if (active && useAuthStore.getState().user?.id === owner) {
+          const routine = selectedPlan?.routineSnapshot;
+          setEditedState({ scope: editedScope, items: routine?.type === 'USER' ? [{ sourceId: routine.templateId ?? routine.id, routine }] : [], error: true });
+        }
+      });
+    return () => { active = false; };
+  }, [owner, selectedDate, selectedPlan, editedScope]));
   const recommendation = recommendedRoutines[0];
   const hasDraft = Boolean(!dailyDone && draft && localSnapshot && selectedDate === today);
   const dayCompleted = !hasDraft && (!!progress?.completedDates.includes(selectedDate) || (selectedDate === today && dailyDone));
-  const cardAction = hasDraft ? '운동 재개하기' : dayCompleted ? '기록 보기' : '루틴 미리보기';
-  const snapshot = hasDraft ? localSnapshot : selectedPlan?.routineSnapshot;
-  const cardTitle = hasDraft
-    ? localSnapshot?.name
-    : (selectedPlan?.title ?? recommendation?.title);
-  const custom = snapshot?.type === 'USER';
-  const count =
-    snapshot?.exercises.length ??
-    selectedPlan?.exerciseCount ??
-    recommendation?.exerciseCount ??
-    0;
-  const metrics =
-    hasDraft && localSnapshot
+  // Completed cards display the same actual record as the records tab, never the AI recommendation.
+  const completedScope = owner ? `${owner}:${selectedDate}` : '';
+  const completedRecord = completedRecordState.scope === completedScope ? completedRecordState.record : null;
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    if (!owner || !dayCompleted) return;
+    setCompletedRecordState({ scope: completedScope, record: null, error: false });
+    void fetchDailyWorkoutRecords(selectedDate, 0, 100)
+      .then(page => {
+        if (active && useAuthStore.getState().user?.id === owner)
+          setCompletedRecordState({ scope: completedScope, record: page.items.find(record => record.date === selectedDate && record.status === 'completed' && Boolean(record.sessionId)) ?? null, error: false });
+      })
+      .catch(() => {
+        if (active && useAuthStore.getState().user?.id === owner)
+          setCompletedRecordState({ scope: completedScope, record: null, error: true });
+      });
+    return () => { active = false; };
+  }, [owner, selectedDate, dayCompleted, completedScope]));
+  const cardAction = dayCompleted ? '리포트 보기' : hasDraft ? '운동 재개하기' : '루틴 미리보기';
+  const snapshot = hasDraft ? localSnapshot : null;
+  const cardTitle = dayCompleted ? completedRecord?.routineName : hasDraft ? localSnapshot?.name : recommendation?.title;
+  const custom = hasDraft && snapshot?.type === 'USER';
+  const count = dayCompleted
+    ? completedRecord?.exerciseCount ?? 0
+    : snapshot?.exercises.length ?? recommendation?.exerciseCount ?? 0;
+  const metrics = dayCompleted
+    ? {
+        durationMinutes: completedRecord?.durationSeconds && completedRecord.durationSeconds > 0
+          ? Math.max(1, Math.round(completedRecord.durationSeconds / 60)) : 0,
+        calories: completedRecord?.estimatedKcal ?? null,
+      }
+    : hasDraft && localSnapshot
       ? estimateRoutineMetrics(localSnapshot)
-      : (selectedPlan ?? recommendation);
+      : recommendation;
+  const editedRoutines = (editedScope && editedState.scope === editedScope ? editedState.items : [])
+    .filter(entry => !hasDraft || entry.routine.id !== localSnapshot?.id);
 
-  const openRoutine = async (item?: RecommendedRoutineItem) => {
+  const openRoutine = async (request: HomeRoutineRequest) => {
     if (opening) return;
-    if (selectedDate === today && dayCompleted) { Alert.alert('오늘 운동 완료', DAILY_DONE_MESSAGE); return; }
     const expectedOwner = owner;
     setOpening(true);
     try {
-      if (hasDraft && !item && localSnapshot) {
-        useTodayRoutineStore.getState().setPlan(localSnapshot, today);
-      } else {
-        const target = item ?? recommendation;
-        const detail =
-          !item && selectedPlan?.routineSnapshot
-            ? selectedPlan.routineSnapshot
-            : (target?.routineSnapshot ??
-              (target
-                ? await getRoutineTemplateDetail(target.templateId ?? target.id)
-                : null));
-        if (useAuthStore.getState().user?.id !== expectedOwner) return;
-        if (!detail)
-          throw new Error('표시할 루틴이 없어요. 다른 루틴을 선택해 주세요.');
-        useTodayRoutineStore
-          .getState()
-          .setPlan(
-            detail,
-            selectedDate,
-            item ? 'selected' : selectedPlan ? 'assigned' : 'recommended',
-          );
-      }
+      const target = homeRoutineTarget(request, recommendation, hasDraft ? localSnapshot : null);
+      const detail = target.snapshot ?? (target.templateId ? await getRoutineTemplateDetail(target.templateId) : null);
+      if (useAuthStore.getState().user?.id !== expectedOwner) return;
+      if (!detail)
+        throw new Error('표시할 루틴이 없어요. 다른 루틴을 선택해 주세요.');
+      useTodayRoutineStore
+        .getState()
+        .setPlan(
+          detail,
+          selectedDate,
+          target.origin,
+          request.kind === 'edited'
+            ? editedRoutines.find(entry => entry.routine.id === detail.id)?.metrics
+            : request.kind === 'catalog'
+              ? { durationMinutes: request.item.durationMinutes, calories: request.item.calories }
+              : !hasDraft && recommendation
+                ? { durationMinutes: recommendation.durationMinutes, calories: recommendation.calories }
+                : null,
+        );
       setPickerOpen(false);
       router.push('/today-routine', { dangerouslySingular: true });
     } catch (e) {
@@ -194,51 +252,8 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar style="dark" />
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-      >
         <View style={styles.calendar}>
-          <View style={styles.progressRow}>
-            <View style={styles.goalGroup}>
-              <Text style={styles.completeText}>
-                완료{' '}
-                <Text style={styles.blue}>
-                  {progress ? `${progress.completedCount}회` : '—'}
-                </Text>
-              </Text>
-              <View
-                style={styles.goalDots}
-                accessibilityLabel={
-                  progress
-                    ? `주간 목표 ${progress.weeklyGoal}회 중 ${progress.goalProgress}회 달성`
-                    : '주간 진행률 확인 중'
-                }
-              >
-                {progress ? (
-                  Array.from({ length: progress.weeklyGoal }, (_, i) => (
-                    <View
-                      key={i}
-                      style={[
-                        styles.dot,
-                        i < progress.goalProgress && styles.dotComplete,
-                      ]}
-                    />
-                  ))
-                ) : (
-                  <View style={styles.progressPlaceholder} />
-                )}
-              </View>
-            </View>
-            <View style={styles.streak}>
-              <FlameIcon color="#A9C6FF" size={20} />
-              <Text style={styles.streakText}>
-                {progress?.streakWeeks == null
-                  ? '—주 연속'
-                  : `${progress.streakWeeks}주 연속`}
-              </Text>
-            </View>
-          </View>
+          <WeeklyGoalIndicator progress={progress} />
           <WeeklyGoalNotice owner={owner} progress={progress} />
           {progressError && (
             <Pressable
@@ -261,109 +276,91 @@ export default function HomeScreen() {
           <View style={styles.days}>
             {weekDays.map((day) => {
               const selected = selectedDate === day.date;
-              const completed = progress?.completedDates.includes(day.date);
+              const completed = Boolean(progress?.completedDates.includes(day.date) || (day.date === today && dailyDone));
+              const selectable = day.date === today || (day.date < today && completed);
               return (
                 <Pressable
                   key={day.date}
                   accessibilityRole="button"
                   accessibilityLabel={`${day.dayLabel}요일 ${day.dateNumber}일${completed ? ', 운동 완료' : ''}`}
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ selected, disabled: !selectable }}
+                  disabled={!selectable}
                   onPress={() => setSelectedDate(day.date)}
                   style={[styles.day, selected && styles.daySelected]}
                 >
-                  <Text style={styles.dayLabel}>{day.dayLabel}</Text>
-                  <Text style={styles.dayNumber}>{day.dateNumber}</Text>
-                  {completed && (
-                    <View style={styles.completedMark}>
-                      <Text style={styles.completedCheck}>✓</Text>
-                    </View>
-                  )}
+                  <Text style={[styles.dayLabel, (selected || completed) && styles.dayLabelActive, fontsLoaded && styles.font]}>{day.dayLabel}</Text>
+                  <Text style={[styles.dayNumber, selected && styles.dayNumberActive, completed && styles.dayNumberCompleted, fontsLoaded && styles.font]}>{day.dateNumber}</Text>
                 </Pressable>
               );
             })}
           </View>
         </View>
 
+      <ScrollView
+        style={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        scrollEnabled={scrollSize.content > scrollSize.viewport + 1}
+        bounces={false}
+        overScrollMode="never"
+        onLayout={({ nativeEvent: { layout } }) => setScrollSize(previous => previous.viewport === layout.height ? previous : { ...previous, viewport: layout.height })}
+        onContentSizeChange={(_, height) => setScrollSize(previous => previous.content === height ? previous : { ...previous, content: height })}
+      >
+        {!dayCompleted && !hasDraft && (
+          <View style={styles.greeting}>
+            <Text style={[styles.greetingText, fontsLoaded && styles.font]}>{nickname}님,{'\n'}오늘 운동 어떻게 할까요?</Text>
+          </View>
+        )}
         <View style={styles.body}>
           {localError && (
             <Text style={styles.progressError}>
               저장한 운동을 확인하지 못했어요. 앱을 다시 열어 확인해 주세요.
             </Text>
           )}
-          <View style={styles.recommendation}>
-            <View style={styles.cardHeading}>
-              <View style={styles.headingLabel}>
-                <Text style={styles.bookmark}>✦</Text>
-                <Text style={styles.sectionTitle}>
-                  {custom ? '사용자 지정 루틴' : 'AI 추천 루틴'}
+          <RecommendationCard
+            heading={dayCompleted ? '오늘의 운동' : custom ? '사용자 지정 루틴' : 'AI 추천 루틴'}
+            title={!dayCompleted && !hasDraft && isLoading && !hasLoaded ? null : cardTitle}
+            action={cardAction}
+            badge={dayCompleted ? '운동 완료' : hasDraft ? '진행 중' : undefined}
+            count={count}
+            minutes={metrics?.durationMinutes ?? 0}
+            calories={metrics?.calories ?? null}
+            busy={opening}
+            completed={dayCompleted}
+            paused={hasDraft}
+            onStop={()=>setStopVisible(true)}
+            onPress={dayCompleted
+              ? () => router.push({ pathname: '/record', params: { date: selectedDate } })
+              : () => void openRoutine({ kind: 'main' })}
+            notice={hasDraft
+              ? '오늘 진행 중인 루틴이 있어요.'
+              : '가볍게 시작할 수 있는 루틴으로 준비했어요.'}
+          >
+            {dayCompleted ? (
+              <View style={styles.empty}>
+                <Text style={styles.muted}>
+                  {completedRecordState.scope === completedScope && completedRecordState.error
+                    ? '운동 기록을 불러오지 못했어요. 기록 화면에서 다시 확인해 주세요.'
+                    : '완료한 운동 기록은 기록 화면에서 확인할 수 있어요.'}
                 </Text>
               </View>
-              {(hasDraft || dayCompleted) && (
-                <View style={styles.inProgress}>
-                  <Text style={styles.inProgressText}>{hasDraft ? '진행 중' : '운동 완료'}</Text>
-                </View>
-              )}
-            </View>
-            {isLoading && !hasLoaded ? (
+            ) : isLoading && !hasLoaded ? (
               <View style={styles.empty}>
                 <ActivityIndicator color="#2460E8" />
                 <Text style={styles.muted}>루틴을 불러오고 있어요.</Text>
               </View>
-            ) : cardTitle ? (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${cardTitle} ${cardAction}`}
-                  disabled={opening}
-                  onPress={() => dayCompleted ? router.push({ pathname: '/record', params: { date: selectedDate } }) : void openRoutine()}
-                  style={styles.routineCard}
-                >
-                  <View style={styles.titleRow}>
-                    <Text style={styles.routineTitle}>{cardTitle}</Text>
-                    <ChevronRightIcon color="#555555" size={15} />
-                  </View>
-                  <RoutineMetrics
-                    count={count}
-                    minutes={metrics?.durationMinutes ?? 0}
-                    calories={metrics?.calories ?? null}
-                  />
-                  <View style={[styles.primaryButton, dayCompleted && styles.completedButton]}>
-                    {opening ? (
-                      <ActivityIndicator color="#FFFFFF" />
-                    ) : (
-                      <Text style={[styles.primaryText, dayCompleted && styles.completedButtonText]}>
-                        {cardAction}
-                      </Text>
-                    )}
-                  </View>
-                </Pressable>
-                <View style={styles.notice}>
-                  <Text style={styles.noticeText}>
-                    {hasDraft
-                      ? '오늘 진행 중인 루틴이 있어요.'
-                      : dayCompleted
-                        ? selectedDate === today
-                          ? '오늘의 루틴을 완료했어요. 수고했어요! 다음 운동은 내일 시작할 수 있어요.'
-                          : '이 날짜의 운동을 완료했어요. 기록에서 운동 결과를 확인해 보세요.'
-                      : custom
-                        ? '내가 선택한 루틴으로 오늘의 운동을 시작해 보세요.'
-                        : '내 운동 목표와 경험, 불편 부위를 고려한 루틴을 준비했어요.'}
-                  </Text>
-                </View>
-              </>
             ) : (
               <View style={styles.empty}>
                 <Text style={styles.emptyTitle}>
-                  {error || recommendationError
+                  {recommendationError
                     ? '루틴을 불러오지 못했어요'
                     : '지금 추천할 수 있는 루틴이 없어요'}
                 </Text>
                 <Text style={styles.muted}>
-                  {error ??
-                    recommendationError ??
+                  {recommendationError ??
                     '다른 루틴에서 직접 선택할 수 있어요.'}
                 </Text>
-                {(error || recommendationError) && (
+                {recommendationError && (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void loadWeeklyPlan()}
@@ -374,16 +371,14 @@ export default function HomeScreen() {
                 )}
               </View>
             )}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => selectedDate === today && dayCompleted ? Alert.alert('오늘 운동 완료', DAILY_DONE_MESSAGE) : setPickerOpen(true)}
-            style={({ pressed }) => [styles.browse, pressed && styles.pressed]}
-          >
-            <DumbbellIcon color="#555555" size={19} />
-            <Text style={styles.browseText}>{selectedDate === today && dayCompleted ? '오늘 운동 완료 · 다음 운동은 내일' : '다른 루틴 찾아보기'}</Text>
-            <ChevronRightIcon color="#999999" size={13} />
-          </Pressable>
+          </RecommendationCard>
+          <RoutineBrowseSection
+            routines={editedRoutines}
+            busy={opening}
+            error={Boolean(error) || (editedState.scope === editedScope && editedState.error)}
+            onBrowse={() => setPickerOpen(true)}
+            onOpen={routine => void openRoutine({ kind: 'edited', routine })}
+          />
         </View>
       </ScrollView>
       <RoutinePickerSheet
@@ -392,169 +387,49 @@ export default function HomeScreen() {
         loading={isLoading && !hasLoaded}
         busy={opening}
         onClose={() => setPickerOpen(false)}
-        onSelect={(item) => void openRoutine(item)}
+        onSelect={(item) => void openRoutine({ kind: 'catalog', item })}
       />
+      <StopWorkoutSheet visible={stopVisible} busy={stopping} onClose={()=>{if(!stopping)setStopVisible(false)}} onStop={()=>void stopWorkout()}/>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  completedButton: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#3972FF' },
-  completedButtonText: { color: '#2460E8' },
-  safeArea: { flex: 1, backgroundColor: '#F2F2F2' },
-  content: { paddingBottom: 126 },
+  safeArea: { flex: 1, backgroundColor: Palette.white },
+  scroll: { flex: 1, marginTop: -16, backgroundColor: Palette.gray100 },
+  content: { paddingTop: 16, paddingBottom: 126 },
   calendar: {
-    backgroundColor: '#FFFFFF',
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 17,
+    backgroundColor: Palette.white,
+    zIndex: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    padding: 16,
   },
-  progressRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 10,
-  },
-  goalGroup: { flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 },
-  completeText: { fontSize: 13, fontWeight: '600', color: '#222222' },
+  font: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
   blue: { color: '#2460E8', fontWeight: '600' },
-  goalDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    flexShrink: 1,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#E3E3E3' },
-  dotComplete: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    backgroundColor: '#3972FF',
-    borderWidth: 3,
-    borderColor: '#DCE8FF',
-  },
-  progressPlaceholder: {
-    width: 64,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#EDF2FC',
-  },
-  streak: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderRadius: 24,
-    backgroundColor: '#F0F5FF',
-  },
-  streakText: { fontSize: 12, color: '#6C9AFF', fontWeight: '600' },
   days: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginTop: 20,
+    marginTop: 16,
   },
   day: {
-    width: 40,
-    minHeight: 67,
+    width: 44,
+    minHeight: 70,
     alignItems: 'center',
-    paddingVertical: 9,
-    gap: 13,
-    borderRadius: 23,
+    padding: 4,
+    gap: 4,
+    borderRadius: 999,
   },
-  daySelected: { backgroundColor: '#F0F5FF' },
-  dayLabel: { fontSize: 13, color: '#777777', fontWeight: '500' },
-  dayNumber: { fontSize: 15, fontWeight: '600', color: '#555555' },
-  completedMark: {
-    width: 14,
-    height: 14,
-    backgroundColor: '#3972FF',
-    borderRadius: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'absolute',
-    right: 0,
-    top: 0,
-  },
-  completedCheck: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
+  daySelected: { backgroundColor: Palette.gray100 },
+  dayLabel: { width: 36, textAlign: 'center', fontSize: 14, lineHeight: 22, color: '#B8B8B8', fontWeight: '600', letterSpacing: -0.28, includeFontPadding: false },
+  dayNumber: { width: 36, height: 36, paddingVertical: 6, textAlign: 'center', fontSize: 16, lineHeight: 24, fontWeight: '600', color: '#959595', letterSpacing: -0.32, includeFontPadding: false },
+  dayLabelActive: { color: Palette.gray600 },
+  dayNumberActive: { color: Palette.gray700 },
+  dayNumberCompleted: { color: Palette.blue700, backgroundColor: Palette.blue200, borderRadius: 999 },
+  greeting: { marginTop: -16, paddingTop: 24, paddingBottom: 8, paddingHorizontal: 24, backgroundImage: 'linear-gradient(to bottom, #FFFFFF 15.341%, #FFFFFF00 100%)' },
+  greetingText: { fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray700, fontWeight: '600', includeFontPadding: false },
   body: { padding: 16, gap: 10 },
-  recommendation: {
-    backgroundColor: '#EAF1FF',
-    borderWidth: 1,
-    borderColor: '#D6E4FF',
-    borderRadius: 10,
-    padding: 15,
-    gap: 12,
-  },
-  cardHeading: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  headingLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  bookmark: { fontSize: 20, color: '#2053A9' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#17438C' },
-  inProgress: {
-    backgroundColor: '#2460E8',
-    borderRadius: 5,
-    paddingVertical: 4,
-    paddingHorizontal: 7,
-  },
-  inProgressText: { color: '#FFFFFF', fontSize: 10, fontWeight: '600' },
-  routineCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#8BAFFF',
-    borderRadius: 8,
-    padding: 14,
-    gap: 15,
-  },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  routineTitle: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: '600',
-    lineHeight: 24,
-    color: '#222222',
-    letterSpacing: -0.4,
-  },
-  primaryButton: {
-    minHeight: 45,
-    backgroundColor: '#245EE5',
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryText: { fontSize: 14, color: '#FFFFFF', fontWeight: '600' },
-  notice: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D6E4FF',
-    borderRadius: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  noticeText: {
-    fontSize: 13,
-    color: '#19428E',
-    lineHeight: 20,
-    letterSpacing: -0.2,
-  },
-  browse: {
-    minHeight: 57,
-    borderWidth: 1,
-    borderColor: '#E2E2E2',
-    borderRadius: 9,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  browseText: { fontSize: 15, fontWeight: '600', color: '#333333', flex: 1 },
   empty: { alignItems: 'center', paddingVertical: 24, gap: 12 },
   emptyTitle: {
     fontSize: 15,
@@ -575,5 +450,4 @@ const styles = StyleSheet.create({
     marginTop: 8,
     lineHeight: 16,
   },
-  pressed: { opacity: 0.7 },
 });

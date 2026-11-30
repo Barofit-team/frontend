@@ -26,7 +26,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ChevronRightIcon } from '@/components/home/HomeIcons';
+import { Image } from 'expo-image';
+import { useFonts } from 'expo-font';
+import { DesignFonts } from '@/constants/designTokens';
 import {
   addMonths,
   buildMonthOptions,
@@ -51,6 +53,8 @@ import type { DailyWorkoutRecord } from '@/types/workoutRecord';
 export default function MonthlyWorkoutRecordsScreen() {
   const { date: requestedDate } = useLocalSearchParams<{ date?: string }>();
   const insets = useSafeAreaInsets();
+  const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf'), [DesignFonts.regular]: require('@/assets/fonts/Pretendard-Regular.otf') });
+  const semi = fontsLoaded ? styles.semibold : undefined;
   // 서버(KST)와 같은 기준의 오늘. 달력 계산용 Date는 그 날짜의 기기 자정으로 만듭니다
   const [todayKey] = useState(() => toKstDateString(new Date().toISOString()) ?? toIsoDateString(new Date()));
   const today = useMemo(() => {
@@ -111,17 +115,17 @@ export default function MonthlyWorkoutRecordsScreen() {
       Alert.alert('리포트 보기', '실행하지 않은 계획이라 리포트가 없어요.');
       return;
     }
-    useWorkoutResultStore.getState().openApiSession(record.sessionId);
+    useWorkoutResultStore.getState().openApiSession(record.sessionId, 'record', record.date);
     router.push('/workout-result', { dangerouslySingular: true });
   }, []);
 
   const renderItem: ListRenderItem<DailyWorkoutRecord> = useCallback(
-    ({ item }) => (
-      <View style={styles.itemWrap}>
+    ({ item, index }) => (
+      <View style={[styles.itemWrap, styles.recordPanel, index === records.length - 1 && styles.recordPanelEnd]}>
         <DailyRecordCard record={item} onPressReport={handlePressReport} />
       </View>
     ),
-    [handlePressReport]
+    [handlePressReport, records.length]
   );
 
   const header = (
@@ -130,21 +134,22 @@ export default function MonthlyWorkoutRecordsScreen() {
         <View style={styles.monthRow}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`${formatYearMonth(yearMonth)}, 연도와 월 선택`}
+            hitSlop={8}
+            onPress={() => setPickerVisible(true)}
+            style={({ pressed }) => pressed && styles.pressed}>
+            <Text style={[styles.monthLabel, semi]}>{formatYearMonth(yearMonth)}</Text>
+          </Pressable>
+          <View style={styles.monthControls}>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="이전 달"
             hitSlop={8}
             onPress={() => changeMonth(addMonths(yearMonth, -1))}
             style={({ pressed }) => [styles.monthArrow, pressed && styles.pressed]}>
             <View style={styles.flip}>
-              <ChevronRightIcon color={RecordColors.text} size={10} />
+              <Image source={require('@/assets/images/records/month-chevron.svg')} style={styles.monthIcon} contentFit="contain" accessible={false} />
             </View>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${formatYearMonth(yearMonth)}, 연도와 월 선택`}
-            hitSlop={8}
-            onPress={() => setPickerVisible(true)}
-            style={({ pressed }) => pressed && styles.pressed}>
-            <Text style={styles.monthLabel}>{formatYearMonth(yearMonth)}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -152,8 +157,9 @@ export default function MonthlyWorkoutRecordsScreen() {
             hitSlop={8}
             onPress={() => changeMonth(addMonths(yearMonth, 1))}
             style={({ pressed }) => [styles.monthArrow, pressed && styles.pressed]}>
-            <ChevronRightIcon color={RecordColors.text} size={10} />
+            <Image source={require('@/assets/images/records/month-chevron.svg')} style={styles.monthIcon} contentFit="contain" accessible={false} />
           </Pressable>
+          </View>
         </View>
 
         <MonthlyCalendar
@@ -182,9 +188,10 @@ export default function MonthlyWorkoutRecordsScreen() {
         ) : null}
       </View>
 
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {formatMonthDay(selectedDate)} 운동 기록
-      </Text>
+      <View style={styles.sectionHeading}>
+        <Image source={require('@/assets/images/home/recommendation/completed-calendar.svg')} style={styles.sectionIcon} contentFit="contain" accessible={false} />
+        <Text style={[styles.sectionTitle, semi]} accessibilityRole="header">{formatMonthDay(selectedDate)} 운동 기록</Text>
+      </View>
     </>
   );
 
@@ -192,15 +199,19 @@ export default function MonthlyWorkoutRecordsScreen() {
     isLoading && records.length === 0 ? (
       <ActivityIndicator style={styles.loading} color={RecordColors.textSecondary} />
     ) : error ? (
-      <View style={[styles.itemWrap, styles.emptyCard]}>
-        <Text style={styles.emptyText}>{error}</Text>
+      <View style={[styles.itemWrap, styles.recordPanel, styles.recordPanelEnd]}>
+      <View style={styles.emptyCard}>
+        <Text style={[styles.emptyText, fontsLoaded && styles.regular]}>{error}</Text>
         <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
           <Text style={styles.retryText}>다시 시도</Text>
         </Pressable>
       </View>
+      </View>
     ) : (
-      <View style={[styles.itemWrap, styles.emptyCard]}>
-        <Text style={styles.emptyText}>이 날의 운동기록이 없어요</Text>
+      <View style={[styles.itemWrap, styles.recordPanel, styles.recordPanelEnd]}>
+        <View style={styles.emptyCard}>
+          <Text style={[styles.emptyText, fontsLoaded && styles.regular]}>이 날의 운동기록이 없어요</Text>
+        </View>
       </View>
     );
 
@@ -261,54 +272,67 @@ function tabBarClearance(bottomInset: number) {
 }
 
 const styles = StyleSheet.create({
+  regular: { fontFamily: DesignFonts.regular },
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
+  monthIcon: { width: 24, height: 24 },
+  monthControls: { flexDirection: 'row', alignItems: 'center', gap: 24 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: 16, marginTop: 16, padding: 16, paddingBottom: 12, backgroundColor: 'rgba(255,255,255,0.8)', borderTopLeftRadius: 8, borderTopRightRadius: 8 },
+  sectionIcon: { width: 20, height: 20 },
   safeArea: { flex: 1, backgroundColor: RecordColors.background },
   list: { flex: 1, backgroundColor: RecordColors.section },
   listContent: { flexGrow: 1, backgroundColor: RecordColors.section },
   calendarSection: {
     backgroundColor: RecordColors.background,
     paddingHorizontal: SCREEN_PADDING,
-    paddingTop: 12,
+    paddingTop: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
     paddingBottom: 16,
   },
   monthRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
     marginBottom: 16,
   },
   monthArrow: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: RecordColors.accentSoft,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: RecordColors.section,
     alignItems: 'center',
     justifyContent: 'center',
   },
   flip: { transform: [{ rotate: '180deg' }] },
   monthLabel: {
-    fontSize: 19,
-    fontWeight: '700',
+    fontSize: 24,
+    lineHeight: 32,
+    letterSpacing: -0.48,
+    fontWeight: '600',
     color: RecordColors.text,
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '700',
-    color: RecordColors.text,
-    paddingHorizontal: SCREEN_PADDING,
-    paddingTop: 20,
-    paddingBottom: 12,
+    fontWeight: '600',
+    lineHeight: 24,
+    letterSpacing: -0.32,
+    color: RecordColors.dayText,
   },
   itemWrap: { marginHorizontal: SCREEN_PADDING },
-  separator: { height: 14 },
+  recordPanel: { paddingHorizontal: 16, backgroundColor: 'rgba(255,255,255,0.8)' },
+  recordPanelEnd: { paddingBottom: 16, borderBottomLeftRadius: 8, borderBottomRightRadius: 8 },
+  separator: { height: 8, marginHorizontal: 16, backgroundColor: 'rgba(255,255,255,0.8)' },
   emptyCard: {
-    backgroundColor: RecordColors.card,
-    borderRadius: 12,
-    paddingVertical: 28,
+    backgroundColor: RecordColors.control,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F2F2F2',
+    paddingVertical: 70,
     alignItems: 'center',
     gap: 8,
   },
-  emptyText: { fontSize: 13, color: RecordColors.textSecondary },
+  emptyText: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, color: RecordColors.textSecondary },
   retryText: { fontSize: 13, fontWeight: '600', color: RecordColors.text, textDecorationLine: 'underline' },
   loading: { marginVertical: 20 },
   footer: { marginTop: 16, alignSelf: 'center' },

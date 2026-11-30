@@ -1,3 +1,5 @@
+import { useFonts } from 'expo-font';
+import { Pressable } from 'react-native';
 /**
  * 운동 준비 단계별 화면 (표시 전용).
  * 어떤 단계를 보여줄지는 부모(app/workout-preparation.tsx)가 결정하고,
@@ -177,7 +179,9 @@ export function PreparationStepView({
   onPoseFrame,
 }: PreparationStepViewProps) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  useFonts({'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf'),'Pretendard-Regular':require('../../../assets/fonts/Pretendard-Regular.otf')});
+  const { width,height } = useWindowDimensions();
+  const stageScale=Math.min(width/375,(height-insets.top-insets.bottom)/728);
   const isAdjust = step === 'adjust-angle-1';
   const live = isAdjust ? liveAngleView(liveAngle.status, liveAngle.sensor) : null;
 
@@ -186,10 +190,10 @@ export function PreparationStepView({
     return (
       <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <PreparationHeader variant="f03" onPressClose={onPressClose} stepNav={stepNav} />
-        <View style={styles.placeIllustration}>
+        <View style={[styles.placeIllustration,{top:insets.top+102*stageScale,height:275*stageScale}]}>
           <DevicePlacementGuide />
         </View>
-        <View style={styles.textBlock}>
+        <View style={[styles.textBlock,{position:'absolute',left:0,right:0,top:insets.top+424*stageScale}]}>
           <Text style={styles.title} accessibilityRole="header">
             {'기기를 비스듬하게\n벽에 세워주세요'}
           </Text>
@@ -197,8 +201,8 @@ export function PreparationStepView({
             {'여러 운동 자세의 코칭을 위해\n바닥과 가까운 높이에 두는 것을 권장해요'}
           </Text>
         </View>
-        <View style={styles.footer}>
-          <Button title="다음" onPress={onPressDone} style={styles.primaryButton} />
+        <View style={[styles.footer,{bottom:insets.bottom}]}>
+          <Pressable accessibilityRole="button" onPress={onPressDone} style={({pressed})=>[styles.primaryButton,pressed&&{backgroundColor:F03Colors.primaryPressed}]}><Text style={styles.buttonLabel}>다음</Text></Pressable>
         </View>
       </View>
     );
@@ -206,13 +210,13 @@ export function PreparationStepView({
 
   // Step 2 · Adjust Angle (조절 중 / 정렬 완료 / 센서 사용 불가)
   if (isAdjust && live) {
-    const frameWidth = Math.min(width * 0.46, 200);
+    const frameWidth = 173*stageScale;
     const aligned = live.kind === 'aligned';
     return (
       <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <AlignedBackdrop visible={aligned} />
         <PreparationHeader variant="f03" onPressBack={onPressBack} onPressClose={onPressClose} stepNav={stepNav} />
-        <View style={styles.angleCenter}>
+        <View style={[styles.angleCenter,{top:insets.top+94*stageScale,height:364*stageScale}]}>
           <AngleAdjustmentGuide
             indicator={live.indicator}
             width={frameWidth}
@@ -220,7 +224,7 @@ export function PreparationStepView({
             dimmed={live.dimmed}
           />
         </View>
-        <View style={[styles.textBlock, styles.angleText]} accessibilityLiveRegion="polite">
+        <View style={[styles.textBlock, styles.angleText,{top:insets.top+528*stageScale}]} accessibilityLiveRegion="polite">
           {live.kind === 'unavailable' ? (
             <>
               <Text style={styles.title} accessibilityRole="header">
@@ -265,13 +269,21 @@ export function PreparationStepView({
         selectedSide="both"
         skeletonColors={{ bone: F03Colors.skeletonBone, joint: F03Colors.skeletonJoint }}>
         <View style={styles.topScrim} pointerEvents="none">
+          <View style={{ flex: 1, backgroundColor: F03Colors.cameraBackground }}>
+            {recognized && <GradientFill from={F03Colors.completeGradientTop} to="rgba(32,96,223,0)" />}
+          </View>
+          <View style={{ height: 140 * stageScale }}>
           <GradientFill
-            from={recognized ? F03Colors.completeGradientTop : F03Colors.cameraScrimTop}
-            to="rgba(0,0,0,0)"
+            from={F03Colors.cameraBackground}
+            to="rgba(31,31,31,0)"
           />
+          </View>
         </View>
         <View style={styles.bottomScrim} pointerEvents="none">
-          <GradientFill from="rgba(0,0,0,0)" to={F03Colors.cameraScrimBottom} />
+          <View style={{ height: 48 * stageScale }}>
+            <GradientFill from="rgba(31,31,31,0)" to={F03Colors.cameraBackground} />
+          </View>
+          <View style={{ flex: 1, backgroundColor: F03Colors.cameraBackground }} />
         </View>
         <View style={[styles.cameraOverlay, { paddingTop: insets.top }]} pointerEvents="box-none">
           {!recognized && (
@@ -300,55 +312,56 @@ export function PreparationStepView({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: F03Colors.background },
   cameraScreen: { backgroundColor: F03Colors.cameraBackground },
-  placeIllustration: { flex: 1.2, minHeight: 200, marginTop: Spacing.md },
+  placeIllustration: { position:'absolute',left:0,right:0 },
   textBlock: {
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: Spacing.lg,
+    gap: 18,
+    paddingHorizontal: 16,
   },
   title: {
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '700',
+    fontSize: 24,
+    lineHeight: 32,
+    fontFamily: 'Pretendard-SemiBold',
     color: F03Colors.text,
     textAlign: 'center',
-    letterSpacing: -0.3,
+    letterSpacing: -0.48,
   },
   description: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontFamily: 'Pretendard-Regular',
+    fontSize: 16,
+    lineHeight: 24,letterSpacing:-0.32,
     color: F03Colors.textSecondary,
     textAlign: 'center',
   },
   footer: {
-    flex: 0.6,
+    position:'absolute',left:0,right:0,
     justifyContent: 'flex-end',
     paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.sm,
+    paddingBottom: 16,
   },
   primaryButton: {
     backgroundColor: F03Colors.primary,
-    borderRadius: 10,
-    paddingVertical: 16,
+    borderRadius: 8,
+    height:52,alignItems:'center',justifyContent:'center',
   },
+  buttonLabel:{fontFamily:'Pretendard-SemiBold',fontSize:16,lineHeight:24,letterSpacing:-0.32,color:'#FFFFFF'},
   angleCenter: {
-    flex: 1.4,
+    position:'absolute',left:0,right:0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: Spacing.md,
   },
-  angleText: { flex: 1, justifyContent: 'flex-start', paddingTop: Spacing.xl },
+  angleText: {position:'absolute',left:0,right:0,gap:24},
   chip: {
     backgroundColor: F03Colors.chipBackground,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     minHeight: 30,
     justifyContent: 'center',
   },
-  chipText: { fontSize: 13, fontWeight: '600', color: F03Colors.chipText, textAlign: 'center' },
+  chipText: { fontSize: 16,lineHeight:24,letterSpacing:-0.32, fontFamily: 'Pretendard-SemiBold', color: F03Colors.chipText, textAlign: 'center' },
   retryButton: { borderRadius: 999, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xl },
-  topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: '42%' },
-  bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '22%' },
+  topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: '44%' },
+  bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '16%' },
   cameraOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
 });

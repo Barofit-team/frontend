@@ -53,8 +53,6 @@ type PauseState = 'none' | 'paused' | 'stop-confirm' | 'resuming';
  */
 const TAP_LOCK_MS = 400;
 
-/** 운동 완료 화면을 보여준 뒤 결과 화면(F01)으로 넘어가기까지의 시간 */
-const RESULT_ENTRY_DELAY_MS = 1200;
 
 /** 세트 시작 효과음(외부 음원 아님: Python 표준 wave 모듈로 생성한 880Hz→1320Hz 0.38초 비프) */
 const SESSION_START_AUDIO = require('../../assets/audio/session_start.wav');
@@ -506,6 +504,11 @@ export default function WorkoutSessionScreen() {
     void savePosition(owner, current.sessionId, position).catch(() => Alert.alert('저장 실패', '기기에 운동 진행 상태를 저장하지 못했어요.'));
   }, [owner, phase, resolveExercise, activeRoutine, currentElapsed]);
   const exitingRef = useRef(false);
+  const [completionStatus, setCompletionStatus] = useState<'saving' | 'ready' | 'pending' | 'empty' | 'error'>('saving');
+  const [completionAttempt, setCompletionAttempt] = useState(0);
+  const [openingReport, setOpeningReport] = useState(false);
+  const completionPromise = useRef<Promise<{ sessionId: string; reportDate: string | null; uploaded: boolean; hasResult: boolean }> | null>(null);
+  const completedResult = useRef<{ sessionId: string; reportDate: string | null; uploaded: boolean; hasResult: boolean } | null>(null);
 
   /**
    * 세트 분석기. 측정 계약은 진행 중 세션에 고정된 routineSnapshot(결과 저장 검증과 같은 값) 기준이며,
@@ -815,13 +818,13 @@ export default function WorkoutSessionScreen() {
   const handleClose = useCallback(() => {
     if (exitingRef.current || isTapLocked()) return;
     if (phase.kind === 'completed') {
-      // 결과 화면 자동 이동과 겹치지 않도록 잠금
+      if (completionStatus === 'saving') return;
       exitingRef.current = true;
-      close();
+      router.dismissTo('/home');
     }
     else if (pause === 'paused') openStopConfirm();
     else if (pause !== 'stop-confirm') requestPause(); // 시트가 열려 있으면 Modal이 뒤로가기를 처리
-  }, [phase.kind, pause, close, openStopConfirm, requestPause, isTapLocked]);
+  }, [phase.kind, pause, close, openStopConfirm, requestPause, isTapLocked, completionStatus]);
 
   const saveAndExit = useCallback(
     (remainingSeconds: number) => {
@@ -860,43 +863,63 @@ export default function WorkoutSessionScreen() {
     [phase, close, isTapLocked, resolveExercise, activeRoutine, updateServerStatus, checkpoint, owner]
   );
 
-  // 모델이 연결되기 전에는 측정 결과를 만들어 내지 않습니다.
+  // Persist completion and generate/upload the report once. Navigation belongs to the CTA.
   useEffect(() => {
     if (phase.kind !== 'completed' || !sessionReady) return;
     let cancelled = false;
-    let entryTimer: ReturnType<typeof setTimeout> | null = null;
-    updateServerStatus('COMPLETED').then(async () => {
-      useTtsStore.getState().sendCoachEvent({ eventType: 'WORKOUT_FINISH' });
+    setCompletionStatus('saving');
+    if (!completionPromise.current) completionPromise.current = (async () => {
+      if (serverSession.current?.session.status !== 'COMPLETED') {
+        await updateServerStatus('COMPLETED');
+        useTtsStore.getState().sendCoachEvent({ eventType: 'WORKOUT_FINISH' });
+      }
       const current = serverSession.current;
-      if (!owner || !current) throw new Error('운동 세션을 찾지 못했어요.');
+      if (!owner || !current || useAuthStore.getState().user?.id !== owner) throw new Error('운동 세션을 찾지 못했어요.');
       const hasResult = current.session.sets.some(set => (set.actualReps ?? 0) > 0 || (set.actualDurationSeconds ?? 0) > 0);
       await clearLocalWorkout(owner, current.sessionId);
       useWorkoutDraftStore.getState().clearDraft();
       let uploaded = false;
-      // 이번 세션의 요청(세션·AI 결과·Report)이 모두 전송됐는지만 본다. 다른 세션의 보존 기록(영구 오류)이 결과 화면을 막지 않는다
       const syncNow = () => flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner).catch(() => {});
       try {
         await syncNow();
         if (await pendingCount(owner, current.sessionId)) await syncNow();
         uploaded = await pendingCount(owner, current.sessionId) === 0;
-      } catch { /* The persisted queue will retry once connectivity returns. */ }
-      if (!cancelled) entryTimer = setTimeout(() => {
-        if (cancelled || exitingRef.current) return;
-        exitingRef.current = true;
-        if (uploaded && hasResult) {
-          useWorkoutResultStore.getState().openApiSession(current.sessionId, 'workout');
-          router.replace('/workout-result');
-        } else {
-          Alert.alert('운동 종료', uploaded ? '운동 세션을 저장했어요.' : '운동 기록은 기기에 보관됐어요. 연결되면 동기화합니다.');
-          router.replace('/home');
-        }
-      }, RESULT_ENTRY_DELAY_MS);
-    }).catch(() => { if (!cancelled) Alert.alert('저장 실패', '운동 종료 상태를 저장하지 못했어요.'); });
-    return () => {
-      cancelled = true;
-      if (entryTimer) clearTimeout(entryTimer);
-    };
-  }, [phase.kind, sessionReady, updateServerStatus, owner]);
+      } catch { /* Persisted requests will retry after connectivity returns. */ }
+      return { sessionId: current.sessionId, reportDate: kstDateOfIso(current.session.endedAt), uploaded, hasResult };
+    })();
+    void completionPromise.current.then(value => {
+      if (cancelled || useAuthStore.getState().user?.id !== owner) return;
+      completedResult.current = value;
+      setCompletionStatus(!value.hasResult ? 'empty' : value.uploaded ? 'ready' : 'pending');
+    }).catch(() => {
+      if (!cancelled) { completionPromise.current = null; setCompletionStatus('error'); }
+    });
+    return () => { cancelled = true; };
+  }, [phase.kind, sessionReady, updateServerStatus, owner, completionAttempt]);
+
+  const openCompletedReport = useCallback(async () => {
+    if (exitingRef.current || completionStatus === 'saving' || !owner || useAuthStore.getState().user?.id !== owner) return;
+    if (completionStatus === 'error') { setCompletionAttempt(value => value + 1); return; }
+    const result = completedResult.current;
+    if (!result) return;
+    exitingRef.current = true;
+    setOpeningReport(true);
+    try {
+      if (!result.hasResult) { router.dismissTo('/home'); return; }
+      if (!result.uploaded) {
+        await flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner);
+        if (await pendingCount(owner, result.sessionId)) throw new Error('pending');
+        result.uploaded = true;
+      }
+      if (useAuthStore.getState().user?.id !== owner) return;
+      useWorkoutResultStore.getState().openApiSession(result.sessionId, 'workout', result.reportDate);
+      router.replace('/workout-result');
+    } catch {
+      exitingRef.current = false;
+      setCompletionStatus('pending');
+      Alert.alert('리포트 동기화 대기', '운동 기록은 기기에 보관됐어요. 인터넷 연결 후 리포트 보기를 다시 눌러 주세요.');
+    } finally { setOpeningReport(false); }
+  }, [completionStatus, owner]);
 
   // 앱이 백그라운드로 가면 일시 정지 (복귀 후에는 사용자가 '운동 이어하기'로 재개)
   useEffect(() => {
@@ -1004,12 +1027,20 @@ export default function WorkoutSessionScreen() {
           {sessionError && <Pressable onPress={close}><Text>돌아가기</Text></Pressable>}
         </View>
       ) : phase.kind === 'completed' || duration === null ? (
-        // 카메라를 끄고 완료 화면만 표시 → RESULT_ENTRY_DELAY_MS 뒤 결과 화면으로 이동
-        <WorkoutCompleteView />
+        // Camera stops; the completion screen stays until the report CTA is pressed.
+        <WorkoutCompleteView
+          onPressReport={openCompletedReport}
+          busy={completionStatus === 'saving' || openingReport}
+          actionLabel={completionStatus === 'error' ? '다시 시도' : completionStatus === 'empty' ? '홈으로' : '리포트 보기'}
+          message={completionStatus === 'saving' ? '운동 기록을 저장하고 있어요.'
+            : completionStatus === 'pending' ? '운동 기록은 기기에 보관됐어요. 연결 후 리포트를 확인할 수 있어요.'
+            : completionStatus === 'error' ? '운동 기록 저장에 실패했어요. 다시 시도해 주세요.'
+            : completionStatus === 'empty' ? '측정된 자세 기록이 없어 리포트를 만들 수 없어요.' : null}
+        />
       ) : (
         // 카메라는 세션 화면 동안 한 번만 마운트(단계·일시정지 전환 시 재시작 없음). 판정은 handlePoseFrame이 운동 단계에서만 수행
         <View style={styles.stage}>
-          <ExerciseCameraArea onPoseFrame={handlePoseFrame} selectedSide={selectedSide} onCameraReady={handleCameraReady} />
+          <ExerciseCameraArea blurred={pause === 'paused' || pause === 'stop-confirm'} onPoseFrame={handlePoseFrame} selectedSide={selectedSide} onCameraReady={handleCameraReady} />
         <PhaseTimer
           key={phase.id}
           durationSeconds={duration}

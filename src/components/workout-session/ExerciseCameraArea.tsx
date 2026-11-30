@@ -17,16 +17,18 @@ import { SessionColors } from './sessionPalette';
 const CAMERA_PERMISSION_DESCRIPTION = '운동 중 자세를 확인할 수 있도록\n카메라 접근을 허용해 주세요.';
 
 type ExerciseCameraAreaProps = {
+  blurred?: boolean;
   onPoseFrame?: (frame: PoseFrame, meta: { frameId: number; inferenceMs: number }) => void;
   selectedSide?: 'left' | 'right' | 'both' | null;
   /** 카메라가 처음 ready 상태가 됐을 때 알림 (예: 안내 음성을 카메라 바인딩과 겹치지 않게 미루는 용도) */
   onCameraReady?: () => void;
 };
 
-export function ExerciseCameraArea({ onPoseFrame, selectedSide = 'both', onCameraReady }: ExerciseCameraAreaProps) {
+export function ExerciseCameraArea({ onPoseFrame, selectedSide = 'both', onCameraReady, blurred=false }: ExerciseCameraAreaProps) {
   return (
     <View style={styles.container}>
       <UserPositionCamera
+        previewBlurRadius={blurred ? 16 : 0}
         permissionDescription={CAMERA_PERMISSION_DESCRIPTION}
         onPoseFrame={onPoseFrame}
         onCameraReady={onCameraReady}

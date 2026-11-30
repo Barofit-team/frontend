@@ -35,7 +35,7 @@ const INDICATOR_POSITION: Record<AngleIndicator, number> = {
   aligned: 0.5,
 };
 
-const BORDER = 3;
+const BORDER = 8;
 /** liveOffset ±1일 때 이동 거리 (내부 높이 대비) */
 const LIVE_RANGE = 0.3;
 
@@ -44,7 +44,7 @@ export function AngleAdjustmentGuide({ indicator, width, liveOffset, dimmed = fa
   const innerWidth = width - BORDER * 2;
   const innerHeight = height - BORDER * 2;
   const aligned = indicator === 'aligned';
-  const circle = width * (aligned ? 0.29 : 0.31);
+  const circle = width * (0.312);
   const lineY = innerHeight / 2;
   const translateY = liveOffset
     ? liveOffset.interpolate({
@@ -56,7 +56,7 @@ export function AngleAdjustmentGuide({ indicator, width, liveOffset, dimmed = fa
 
   return (
     <View
-      style={[styles.frame, { width, height, borderRadius: width * 0.2 }]}
+      style={[styles.frame, { width, height, borderRadius: width * 0.185 }]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
       <DottedLine

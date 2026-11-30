@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { DesignFonts, Palette } from '@/constants/designTokens';
 import { DumbbellIcon, FlameIcon, StopwatchIcon } from './HomeIcons';
 
 type Props = {
@@ -7,6 +8,8 @@ type Props = {
   minutes: number;
   calories: number | null;
   compact?: boolean;
+  appearance?: 'default' | 'detail' | 'picker';
+  fontsLoaded?: boolean;
 };
 
 export function RoutineMetrics({
@@ -14,6 +17,8 @@ export function RoutineMetrics({
   minutes,
   calories,
   compact = false,
+  appearance = 'default',
+  fontsLoaded = false,
 }: Props) {
   const items = [
     { label: `${count}종목`, Icon: DumbbellIcon },
@@ -22,6 +27,26 @@ export function RoutineMetrics({
       ? []
       : [{ label: `약 ${calories} kcal`, Icon: FlameIcon }]),
   ];
+  if (appearance === 'detail' || appearance === 'picker') {
+    const details = [
+      { value: count, unit: '종목' },
+      { value: minutes, unit: '분' },
+      ...(calories == null ? [] : [{ value: calories, unit: 'kcal' }]),
+    ];
+    return (
+      <View style={styles.detailRow} accessible accessibilityLabel={details.map(item => `${item.value} ${item.unit}`).join(', ')}>
+        {details.map(({ value, unit }, i) => (
+          <React.Fragment key={unit}>
+            {i > 0 && <View style={styles.detailDivider} />}
+            <View style={styles.detailItem}>
+              <Text style={[styles.detailText, appearance === 'picker' ? (fontsLoaded ? styles.regular : undefined) : (fontsLoaded ? styles.semibold : styles.fallbackSemibold)]}>{value}</Text>
+              <Text style={[styles.detailText, appearance === 'picker' ? (fontsLoaded ? styles.regular : undefined) : (fontsLoaded ? styles.semibold : styles.fallbackSemibold)]}>{unit}</Text>
+            </View>
+          </React.Fragment>
+        ))}
+      </View>
+    );
+  }
   return (
     <View
       style={[styles.row, !compact && styles.box]}
@@ -43,6 +68,13 @@ export function RoutineMetrics({
 }
 
 const styles = StyleSheet.create({
+  regular: { fontFamily: DesignFonts.regular, fontWeight: 'normal' },
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
+  fallbackSemibold: { fontWeight: '600' },
+  detailItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  detailDivider: { height: 12, width: 1, backgroundColor: Palette.gray200 },
+  detailText: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray600, includeFontPadding: false },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

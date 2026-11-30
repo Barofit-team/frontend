@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -38,16 +39,12 @@ import {
   type WeeklyWorkoutDays,
 } from '@/types/onboarding';
 
-function goalIcon(goal: ExerciseGoal, selected: boolean) {
-  const paths: Record<ExerciseGoal, string> = {
-    WEIGHT_LOSS: '<path d="M12 2C9 6 5 9 5 14a7 7 0 0 0 14 0c0-3-2-6-4-8 0 3-1 4-2 4 0-3-1-5-1-8Z"/><path d="M12 13c-3 3-3 6 0 7 3-1 3-4 0-7Z" fill="white"/>',
-    STRENGTH: '<path d="M2 8h3v8H2zm4-3h3v14H6zm4 6h4v2h-4zm5-6h3v14h-3zm4 3h3v8h-3z"/>',
-    ENDURANCE: '<path d="M12 21 3 12C-3 4 8-1 12 6c4-7 15-2 9 6Z"/>',
-    HABIT: '<path d="M4 4h16v18H4z"/><path d="M7 2v5m10-5v5M8 14l3 3 5-6" fill="none" stroke="white" stroke-width="2"/>',
-    POSTURE: '<path d="M6 3h12v3H6zm-2 4h16v15H4z"/><path d="m8 14 3 3 5-6" fill="none" stroke="white" stroke-width="2"/>',
-  };
-  return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${selected ? '#3473F8' : '#666666'}">${paths[goal]}</svg>`)}`;
-}
+const GOAL_ICONS={
+ WEIGHT_LOSS:require('../../../assets/images/profile/weight.svg'),
+ STRENGTH:require('../../../assets/images/profile/strength.svg'),
+ ENDURANCE:require('../../../assets/images/profile/endurance.svg'),
+ HABIT:require('../../../assets/images/profile/habit.svg'),
+};
 
 const GOAL_OPTIONS: { value: ExerciseGoal; label: string }[] = [
   { value: 'WEIGHT_LOSS', label: '체중 관리' },
@@ -116,6 +113,7 @@ function findInvalidStep(errors: ApiFieldError[]): number | null {
 }
 
 export default function OnboardingScreen() {
+  useFonts({'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf'),'Pretendard-Regular':require('../../../assets/fonts/Pretendard-Regular.otf')});
   const {
     step,
     nickname,
@@ -412,10 +410,8 @@ export default function OnboardingScreen() {
                 accessibilityLabel="뒤로 가기"
                 onPress={handleBack}
                 style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-                <View style={styles.backIcon} accessible={false}>
-                  <View style={styles.backArrowShaft} />
-                  <View style={styles.backArrowHead} />
-                </View>
+                <Image source={require('../../../assets/images/report/back.svg')} style={{width:24,height:24}} accessible={false}/>
+
               </Pressable>
 
               <View
@@ -640,7 +636,7 @@ export default function OnboardingScreen() {
                             selected && styles.selectionSelected,
                             pressed && styles.pressed,
                           ]}>
-                          <Image source={{ uri: goalIcon(item.value, selected) }} style={{ width: 20, height: 20 }} />
+                          <Image source={GOAL_ICONS[item.value as keyof typeof GOAL_ICONS]} tintColor={selected?'#2060DF':'#535353'} style={{width:24,height:24}} />
                           <Text style={[styles.selectionTitle, selected && styles.selectionTextSelected]}>{item.label}</Text>
                           {item.value === 'HABIT' && <Text style={styles.beginnerBadge}>초심자 추천</Text>}
                         </Pressable>
@@ -939,9 +935,9 @@ const styles = StyleSheet.create({
   selectionSubtitle: { marginTop: 8, fontSize: 12, lineHeight: 18, color: '#888888' },
   selectionList: { marginTop: 40, gap: 8 },
   selectionSelected: { borderColor: '#3473F8', backgroundColor: '#F1F5FF' },
-  selectionTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: '#222222' },
+  selectionTitle: {fontFamily:'Pretendard-SemiBold',fontSize:16,lineHeight:24,letterSpacing:-0.32,color:'#1F1F1F',includeFontPadding:false},
   selectionDescription: { fontSize: 11, lineHeight: 16, color: '#777777' },
-  selectionTextSelected: { color: '#3473F8' },
+  selectionTextSelected: { color: '#2060DF' },
   experienceCard: { minHeight: 70, paddingHorizontal: 16, paddingVertical: 12, gap: 4,
     borderWidth: 1.5, borderColor: 'transparent', borderRadius: 6, backgroundColor: '#F2F2F2' },
   goalCard: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10,

@@ -1,48 +1,43 @@
+import { Image } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { useFonts } from 'expo-font';
 
-type Props = {
-  /** 서버 응답(또는 로컬 완료 처리)이 끝났는지. true가 되기 전까지는 90%에서 대기한다. */
-  done?: boolean;
-  /** done이 true가 된 뒤 게이지가 100%에 도달했을 때 1회 호출된다. */
-  onFinished?: () => void;
-};
-
-/** 처리 중의 시각적 진행 표시. 서버 응답 전에는 90%에서 대기하고, done이 되어야 100%까지 채운다. */
-export function PlanLoading({ done = false, onFinished }: Props) {
-  const [progress, setProgress] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(
-      () => setProgress((value) => Math.min(done ? 100 : 90, value + 3)),
-      80,
-    );
-    return () => clearInterval(timer);
-  }, [done]);
-  const finishedRef = useRef(false);
-  useEffect(() => {
-    if (done && progress >= 100 && !finishedRef.current) {
-      finishedRef.current = true;
-      onFinished?.();
-    }
-  }, [done, progress, onFinished]);
-  const circumference = 2 * Math.PI * 54;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><circle cx="64" cy="64" r="54" fill="none" stroke="#F0F5FF" stroke-width="12"/><circle cx="64" cy="64" r="54" fill="none" stroke="#3473F8" stroke-width="12" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - progress / 100)}" transform="rotate(-90 64 64)"/></svg>`;
-  return (
-    <View style={styles.container} accessibilityRole="progressbar" accessibilityLabel="맞춤 운동 플랜 준비 중"
-      accessibilityValue={{ text: '온보딩 정보를 저장하고 있어요' }}>
-      <View style={styles.ring}>
-        <Image source={{ uri: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` }} style={StyleSheet.absoluteFill} />
-        <Text style={styles.percent}>{progress}%</Text>
-      </View>
-      <Text style={styles.heading}>{'맞춤 운동 플랜을\n생성하고 있어요'}</Text>
-    </View>
-  );
+/** Explicit SVG dimensions and a base64 data URI keep Android's SVG decoder reliable. */
+export function ringSource(progress:number) {
+ const value=Math.min(100,Math.max(0,progress));
+ const angle=value/100*2*Math.PI;
+ const x=65+58.5*Math.sin(angle), y=65-58.5*Math.cos(angle);
+ // SVG arcs start at 12 o'clock and sweep clockwise; no rotation transform required.
+ const arc=value>=100
+   ? '<circle cx="65" cy="65" r="58.5" fill="none" stroke="#3677F8" stroke-width="13"/>'
+   : value>0 ? `<path d="M 65 6.5 A 58.5 58.5 0 ${value>50?1:0} 1 ${x} ${y}" fill="none" stroke="#3677F8" stroke-width="13" stroke-linecap="round"/>` : '';
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="130" height="130" viewBox="0 0 130 130"><circle cx="65" cy="65" r="58.5" fill="none" stroke="#F0F5FF" stroke-width="13"/>${arc}</svg>`;
+ return `data:image/svg+xml;base64,${btoa(svg)}`;
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 40 },
-  ring: { width: 128, height: 128, alignItems: 'center', justifyContent: 'center' },
-  percent: { color: '#245FE5', fontSize: 32, fontWeight: '600' },
-  heading: { marginTop: 36, fontSize: 22, lineHeight: 30, fontWeight: '700', textAlign: 'center', color: '#222222' },
+type Props = { done?: boolean; onFinished?: () => void };
+/** Visual progress waits at 90% until saving succeeds. */
+export function PlanLoading({done=false,onFinished}:Props) {
+ useFonts({'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf')});
+ const [progress,setProgress]=useState(0);
+ const finished=useRef(false);
+ const callback=useRef(onFinished);callback.current=onFinished;
+ useEffect(()=>{const timer=setInterval(()=>setProgress(p=>Math.min(done?100:90,p+1)),20);return()=>clearInterval(timer)},[done]);
+ useEffect(()=>{if(!done||progress<100||finished.current)return;const timer=setTimeout(()=>{finished.current=true;callback.current?.()},180);return()=>clearTimeout(timer)},[done,progress]);
+ return <View style={styles.container} accessibilityRole="progressbar" accessibilityLabel="맞춤 운동 플랜 준비 중" accessibilityValue={{min:0,max:100,now:progress}}>
+  <View style={styles.group}>
+   <View style={styles.ring}>
+    <Image source={{uri:ringSource(progress)}} style={StyleSheet.absoluteFill} contentFit="contain" transition={0} cachePolicy="memory" accessible={false}/>
+    <Text style={styles.percent}>{progress}%</Text>
+   </View>
+   <Text style={styles.heading}>{'맞춤 운동 플랜을\n생성하고 있어요'}</Text>
+  </View>
+ </View>;
+}
+const styles=StyleSheet.create({
+ container:{flex:1,backgroundColor:'#FFFFFF',alignItems:'center',justifyContent:'center'},group:{alignItems:'center',gap:24},
+ ring:{width:130,height:130,alignItems:'center',justifyContent:'center'},track:{position:'absolute',left:0,right:0,top:0,bottom:0,borderRadius:65,borderWidth:13,borderColor:'#F0F5FF'},arc:{position:'absolute',width:13,height:13,borderRadius:6.5,backgroundColor:'#3677F8'},
+ percent:{fontFamily:'Pretendard-SemiBold',fontSize:32,lineHeight:42,letterSpacing:-0.64,color:'#2060DF',includeFontPadding:false},
+ heading:{paddingHorizontal:20,paddingVertical:12,fontFamily:'Pretendard-SemiBold',fontSize:24,lineHeight:32,letterSpacing:-0.48,color:'#1F1F1F',textAlign:'center',includeFontPadding:false},
 });

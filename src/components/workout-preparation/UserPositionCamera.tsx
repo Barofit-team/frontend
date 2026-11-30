@@ -56,6 +56,7 @@ function Notice({ title, body, action }: { title: string; body?: string; action?
 const DEFAULT_PERMISSION_DESCRIPTION = '운동 준비 화면에서 사용자 위치를\n확인할 수 있도록 카메라 접근을\n허용해 주세요.';
 
 type UserPositionCameraProps = {
+  previewBlurRadius?: number;
   /** 카메라 영상 위에 겹칠 UI(헤더·점선 가이드). 권한/오류 안내는 이보다 위에 표시 */
   children?: ReactNode;
   /** 권한 요청 안내 문구. 다른 화면(예: 운동 진행)에서 재사용할 때 화면에 맞는 문구로 교체 */
@@ -72,6 +73,7 @@ type UserPositionCameraProps = {
 
 export function UserPositionCamera({
   children,
+  previewBlurRadius = 0,
   permissionDescription = DEFAULT_PERMISSION_DESCRIPTION,
   onCameraReady,
   onPoseFrame,
@@ -182,6 +184,7 @@ export function UserPositionCamera({
               style={StyleSheet.absoluteFill}
               active={shouldMount}
               frontCamera
+              previewBlurRadius={previewBlurRadius}
               onPoseFrame={(frame, meta) => {
                 lastFrameAtRef.current = Date.now();
                 pose.handlePoseFrame(frame, meta);
@@ -219,13 +222,13 @@ export function UserPositionCamera({
                 }
               }}
             />
-            <PoseSkeletonOverlay
+            {previewBlurRadius === 0 && <PoseSkeletonOverlay
               frame={pose.frame}
               selectedSide={selectedSide}
               mirrorX
               boneColor={skeletonColors?.bone}
               jointColor={skeletonColors?.joint}
-            />
+            />}
           </>
         ) : (
           <CameraView

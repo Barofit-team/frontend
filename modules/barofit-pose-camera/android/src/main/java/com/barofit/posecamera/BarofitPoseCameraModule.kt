@@ -10,6 +10,10 @@ class BarofitPoseCameraModule : Module() {
     View(BarofitPoseCameraView::class) {
       Events("onPose", "onPoseError", "onCameraStatus")
 
+      Prop("previewBlurRadius") { view: BarofitPoseCameraView, radius: Float? ->
+        view.setPreviewBlurRadius(radius ?: 0f)
+      }
+
       Prop("active") { view: BarofitPoseCameraView, active: Boolean? ->
         view.setActive(active ?: true)
       }

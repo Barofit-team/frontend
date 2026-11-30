@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 /**
  * 운동 진행 화면 상단 영역 (표시 전용). 카메라 위 어두운 상단 그라데이션 + 상태별 제목·타이머.
  *
@@ -8,7 +9,7 @@
  *  - check:       파란 체크 + '세트 N 완료!'
  * tone 'accent'는 상단을 네이비 그라데이션으로 그립니다(운동 시작·복귀·세트 완료).
  */
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GradientFill } from '@/components/workout-preparation/GradientFill';
@@ -31,14 +32,15 @@ type SessionHudProps = {
   tone?: 'dark' | 'accent';
 };
 
-/** 실기기 검증 후 시안 비율에 맞춰 축소(상단 영역이 화면을 과하게 차지하던 문제) */
-const SOLID_HEIGHT = 116;
+/** 화면 너비에 맞춰 HUD를 확대하고, 카메라 쪽으로 부드럽게 연결합니다. */
 const FADE_HEIGHT = 120;
-const RING_SIZE = 96;
 
 export function SessionHud({ content, tone = 'dark' }: SessionHudProps) {
   const insets = useSafeAreaInsets();
-  const solidHeight = insets.top + SOLID_HEIGHT;
+  useFonts({'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf')});
+  const {width}=useWindowDimensions();
+  const scale=(width - 32) / 343;
+  const solidHeight = insets.top + 150*scale;
 
   return (
     <View style={styles.container} pointerEvents="none">
@@ -49,7 +51,7 @@ export function SessionHud({ content, tone = 'dark' }: SessionHudProps) {
           <View style={[StyleSheet.absoluteFill, { backgroundColor: SessionColors.base }]} />
         )}
       </View>
-      <View style={{ height: FADE_HEIGHT }}>
+      <View style={{ height: FADE_HEIGHT*scale }}>
         <GradientFill from={SessionColors.base} to={SessionColors.baseTransparent} />
       </View>
 
@@ -58,43 +60,45 @@ export function SessionHud({ content, tone = 'dark' }: SessionHudProps) {
         accessible
         accessibilityLiveRegion="polite"
         accessibilityLabel={describe(content)}>
-        <HudBody content={content} />
+        <HudBody content={content} scale={scale}/>
       </View>
     </View>
   );
 }
 
-function HudBody({ content }: { content: SessionHudContent }) {
+function HudBody({ content,scale }: { content: SessionHudContent;scale:number }) {
+  const large={fontSize:60*scale,lineHeight:72*scale,letterSpacing:-1.12*scale};
+  const row={gap:24*scale, maxWidth: '100%' as const};
   switch (content.kind) {
     case 'title-timer':
       return (
-        <View style={styles.row}>
-          <Text style={styles.title}>{content.title}</Text>
-          <Text style={styles.timer}>{formatTime(content.seconds)}</Text>
+        <View style={[styles.row,row]}>
+          <Text style={[styles.title,large,{flexShrink:1}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{content.title}</Text>
+          <Text style={[styles.timer,large,{flexShrink:1}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{formatTime(content.seconds)}</Text>
         </View>
       );
     case 'title':
-      return <Text style={styles.title}>{content.title}</Text>;
+      return <Text style={[styles.title,large,{flexShrink:1}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{content.title}</Text>;
     case 'reps': {
       const progress = content.reps !== null && content.target > 0 ? content.reps / content.target : 0;
       return (
-        <View style={styles.row}>
+        <View style={[styles.row,row]}>
           <ProgressRing
-            size={RING_SIZE}
-            stroke={8}
+            size={130*scale}
+            stroke={13*scale}
             progress={progress}
             color={SessionColors.primary}
             trackColor={SessionColors.track}>
-            <Text style={styles.reps}>{content.reps ?? '–'}</Text>
+            <Text style={[styles.reps,{fontSize:64*scale,lineHeight:72*scale}]} maxFontSizeMultiplier={1.15}>{content.reps ?? '–'}</Text>
           </ProgressRing>
-          <Text style={styles.timer}>{formatTime(content.seconds)}</Text>
+          <Text style={[styles.timer,large,{flexShrink:1}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{formatTime(content.seconds)}</Text>
         </View>
       );
     }
     case 'duration':
       return (
         <View style={styles.column}>
-          <Text style={styles.timer}>{formatTime(content.seconds)}</Text>
+          <Text style={[styles.timer,large,{flexShrink:1}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{formatTime(content.seconds)}</Text>
           <View style={styles.barTrack}>
             <View
               style={[
@@ -108,8 +112,8 @@ function HudBody({ content }: { content: SessionHudContent }) {
     case 'check':
       return (
         <View style={styles.column}>
-          <CheckCircle size={36} background={SessionColors.primary} />
-          <Text style={styles.checkTitle}>{content.title}</Text>
+          <CheckCircle size={54*scale} background={SessionColors.primary} />
+          <Text style={[styles.checkTitle,{fontSize:32*scale,lineHeight:42*scale}]} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.15}>{content.title}</Text>
         </View>
       );
   }
@@ -142,28 +146,28 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 24 },
   column: { alignItems: 'center', gap: 12 },
   title: {
     fontSize: 40,
     lineHeight: 50,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-SemiBold',
     color: SessionColors.onCamera,
     letterSpacing: -0.5,
   },
   timer: {
     fontSize: 40,
     lineHeight: 50,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-SemiBold',
     color: SessionColors.timer,
     fontVariant: ['tabular-nums'],
   },
   reps: {
     fontSize: 40,
     lineHeight: 48,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-SemiBold',
     color: SessionColors.onCamera,
     fontVariant: ['tabular-nums'],
   },
@@ -178,7 +182,7 @@ const styles = StyleSheet.create({
   checkTitle: {
     fontSize: 24,
     lineHeight: 32,
-    fontWeight: '800',
+    fontFamily: 'Pretendard-SemiBold',
     color: SessionColors.onCamera,
     letterSpacing: -0.3,
   },

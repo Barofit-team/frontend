@@ -1,4 +1,6 @@
 import { memo } from 'react';
+import { useFonts } from 'expo-font';
+import { DesignFonts } from '@/constants/designTokens';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MonthlyWorkoutStatusMap, WorkoutDayStatus } from '@/types/workoutRecord';
@@ -16,7 +18,7 @@ interface MonthlyCalendarProps {
   onSelectDate: (dateKey: string) => void;
 }
 
-const DAY_SIZE = 34;
+const DAY_SIZE = 44;
 
 function dayCircleStyle(status: WorkoutDayStatus | undefined, selected: boolean) {
   if (selected) return styles.selected;
@@ -49,6 +51,8 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
   todayKey,
   onSelectDate,
 }: MonthlyCalendarProps) {
+  const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
+  const semi = fontsLoaded ? styles.semibold : undefined;
   const weeks = buildMonthGrid(yearMonth);
 
   return (
@@ -56,7 +60,7 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
       <View style={styles.row}>
         {WEEKDAY_LABELS.map((label) => (
           <View key={label} style={styles.cell}>
-            <Text style={styles.weekday}>{label}</Text>
+            <Text style={[styles.weekday, semi]}>{label}</Text>
           </View>
         ))}
       </View>
@@ -84,7 +88,7 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
                     dayCircleStyle(status, selected),
                     pressed && styles.pressed,
                   ]}>
-                  <Text style={[styles.dayText, dayTextStyle(status, selected, isFuture)]}>{day}</Text>
+                  <Text style={[styles.dayText, semi, dayTextStyle(status, selected, isFuture)]}>{day}</Text>
                 </Pressable>
               </View>
             );
@@ -96,9 +100,10 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
 });
 
 const styles = StyleSheet.create({
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
   row: { flexDirection: 'row' },
-  cell: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 42 },
-  weekday: { fontSize: 12, fontWeight: '600', color: RecordColors.textSecondary },
+  cell: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 52 },
+  weekday: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding: false, fontWeight: '600', color: RecordColors.textSecondary },
   day: {
     width: DAY_SIZE,
     height: DAY_SIZE,
@@ -112,9 +117,9 @@ const styles = StyleSheet.create({
   missed: { backgroundColor: RecordColors.missed },
   planned: { borderWidth: 1, borderColor: RecordColors.plannedBorder },
   pressed: { opacity: 0.6 },
-  dayText: { fontSize: 13, fontWeight: '500', color: RecordColors.dayText },
-  dayTextOnSelected: { color: RecordColors.white, fontWeight: '700' },
-  dayTextPerformed: { color: RecordColors.completedText, fontWeight: '600' },
+  dayText: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false, fontWeight: '600', color: RecordColors.dayText },
+  dayTextOnSelected: { color: RecordColors.white },
+  dayTextPerformed: { color: RecordColors.completedText },
   dayTextMissed: { color: RecordColors.missedText },
   dayTextPlanned: { color: RecordColors.textSecondary },
   dayTextFuture: { color: RecordColors.dayTextFuture },

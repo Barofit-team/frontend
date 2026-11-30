@@ -14,7 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RoutineExerciseDetail } from '@/types/routine';
 import { confirmAction } from './confirmAction';
-import { ExerciseThumbnail } from './ExerciseThumbnail';
+import { Image } from 'expo-image';
+import { useFonts } from 'expo-font';
+import { DesignFonts, Palette } from '@/constants/designTokens';
 import {
   formatDuration,
   MAX_PREVIEW_SETS,
@@ -38,6 +40,8 @@ export function ExerciseSetSheet({
   onDelete,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
+  const semi = fontsLoaded ? styles.semibold : styles.fallbackSemibold;
   const timed = exercise.measurementType === 'DURATION';
   const [rows, setRows] = useState(() =>
     exercise.sets.map((s) => ({
@@ -101,12 +105,11 @@ export function ExerciseSetSheet({
           onPress={onClose}
         />
         <View
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) }]}
+          style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}
           accessibilityViewIsModal
         >
           <View style={styles.header}>
-            <ExerciseThumbnail exerciseId={exercise.exerciseId} size={40} />
-            <Text style={styles.title}>{exercise.name}</Text>
+            <Text style={[styles.title, semi]}>{exercise.name}</Text>
             <Pressable
               accessibilityRole="button"
               disabled={busy || !canDelete}
@@ -120,9 +123,10 @@ export function ExerciseSetSheet({
                 )
                   await onDelete();
               }}
-              style={[styles.delete, !canDelete && styles.disabled]}
+              style={({ pressed }) => [styles.delete, pressed && styles.deletePressed, (!canDelete || busy) && styles.disabled]}
             >
-              <Text style={styles.deleteText}>▢ 종목 삭제</Text>
+              <Image source={require('@/assets/images/routine-detail/trash.svg')} style={styles.trashIcon} contentFit="contain" accessible={false} />
+              <Text style={[styles.deleteText, semi]}>종목 삭제</Text>
             </Pressable>
           </View>
           <ScrollView
@@ -132,7 +136,7 @@ export function ExerciseSetSheet({
             <View style={styles.setCard}>
               {rows.map((row, i) => (
                 <View key={row.id} style={styles.setRow}>
-                  <Text style={styles.setLabel}>{i + 1}세트</Text>
+                  <Text style={[styles.setLabel, semi]}>{i + 1}세트</Text>
                   {!timed && (
                     <>
                       <TextInput
@@ -148,15 +152,15 @@ export function ExerciseSetSheet({
                             ),
                           )
                         }
-                        style={[styles.input, styles.repsInput]}
+                        style={[styles.input, styles.repsInput, semi]}
                       />
-                      <Text style={styles.unit}>회</Text>
+                      <Text style={[styles.unit, semi]}>회</Text>
                     </>
                   )}
                   <View style={styles.timeInput}>
                     {(['분', '초'] as const).map((unit, part) => (
                       <React.Fragment key={unit}>
-                        {part === 1 && <Text style={styles.timeColon}>:</Text>}
+                        {part === 1 && <Text style={[styles.timeColon, semi]}>:</Text>}
                         <TextInput
                           accessibilityLabel={`${exercise.name} ${i + 1}세트 ${timed ? '운동 시간' : '제한 시간'} (${unit})`}
                           value={(timed ? row.duration : row.limit).split(':')[part]}
@@ -180,12 +184,12 @@ export function ExerciseSetSheet({
                             const key = timed ? 'duration' : 'limit';
                             return { ...r, [key]: r[key].split(':').map((p) => p.padStart(2, '0')).join(':') };
                           }))}
-                          style={styles.timePart}
+                          style={[styles.timePart, semi]}
                         />
                       </React.Fragment>
                     ))}
                   </View>
-                  <Text style={styles.unit}>분:초</Text>
+                  <Text style={[styles.unit, semi]}>분</Text>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${i + 1}세트 삭제`}
@@ -193,9 +197,9 @@ export function ExerciseSetSheet({
                     onPress={() =>
                       setRows((prev) => prev.filter((_, n) => n !== i))
                     }
-                    style={[styles.remove, rows.length <= 1 && styles.disabled]}
+                    style={({ pressed }) => [styles.remove, pressed && styles.neutralPressed, (rows.length <= 1 || busy) && styles.disabled]}
                   >
-                    <Text style={styles.removeText}>×</Text>
+                    <Image source={require('@/assets/images/routine-detail/remove-set.svg')} style={styles.removeIcon} contentFit="contain" accessible={false} />
                   </Pressable>
                 </View>
               ))}
@@ -208,14 +212,15 @@ export function ExerciseSetSheet({
                     { ...prev[prev.length - 1], id: `draft-${Date.now()}` },
                   ])
                 }
-                style={[
-                  styles.add,
-                  rows.length >= MAX_PREVIEW_SETS && styles.addDisabled,
+                style={({ pressed }) => [
+                  styles.add, pressed && styles.lightPressed,
+                  (busy || rows.length >= MAX_PREVIEW_SETS) && styles.addDisabled,
                 ]}
               >
                 <Text
                   style={[
                     styles.addText,
+                    semi,
                     rows.length >= MAX_PREVIEW_SETS && styles.muted,
                   ]}
                 >
@@ -224,7 +229,7 @@ export function ExerciseSetSheet({
               </Pressable>
             </View>
             <View style={styles.restRow}>
-              <Text style={styles.restLabel}>세트 간 휴식</Text>
+              <Text style={[styles.restLabel, semi]}>세트 간 휴식</Text>
               <View style={styles.restControls}>
                 <Pressable
                   accessibilityRole="button"
@@ -234,11 +239,11 @@ export function ExerciseSetSheet({
                     setRestChanged(true);
                     setRest((x) => Math.max(0, x - 10));
                   }}
-                  style={styles.step}
+                  style={({ pressed }) => [styles.step, pressed && styles.lightPressed, busy && styles.disabled]}
                 >
-                  <Text style={styles.stepText}>−</Text>
+                  <Image source={require('@/assets/images/routine-detail/minus.svg')} style={styles.stepIcon} contentFit="contain" accessible={false} />
                 </Pressable>
-                <Text style={styles.restValue}>{formatDuration(rest)}</Text>
+                <Text style={[styles.restValue, semi]}>{formatDuration(rest)}</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="세트 간 휴식 늘리기"
@@ -247,9 +252,9 @@ export function ExerciseSetSheet({
                     setRestChanged(true);
                     setRest((x) => Math.min(600, x + 10));
                   }}
-                  style={styles.step}
+                  style={({ pressed }) => [styles.step, pressed && styles.lightPressed, busy && styles.disabled]}
                 >
-                  <Text style={styles.stepText}>+</Text>
+                  <Image source={require('@/assets/images/routine-detail/plus.svg')} style={styles.stepIcon} contentFit="contain" accessible={false} />
                 </Pressable>
               </View>
             </View>
@@ -259,19 +264,19 @@ export function ExerciseSetSheet({
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void save()}
-              style={[styles.save, busy && styles.disabled]}
+              style={({ pressed }) => [styles.save, pressed && styles.savePressed, busy && styles.disabled]}
             >
-              <Text style={styles.saveText}>
-                {busy ? '저장 중…' : '변경사항 저장'}
+              <Text style={[styles.saveText, semi]}>
+                {busy ? '저장 중…' : '저장하기'}
               </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               disabled={busy}
               onPress={onClose}
-              style={styles.back}
+              style={({ pressed }) => [styles.back, pressed && styles.neutralPressed, busy && styles.disabled]}
             >
-              <Text style={styles.backText}>돌아가기</Text>
+              <Text style={[styles.backText, semi]}>돌아가기</Text>
             </Pressable>
           </View>
         </View>
@@ -280,116 +285,45 @@ export function ExerciseSetSheet({
   );
 }
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.48)',
-  },
-  sheet: {
-    height: '86%',
-    borderTopLeftRadius: 17,
-    borderTopRightRadius: 17,
-    backgroundColor: '#FAFAFA',
-    paddingTop: 18,
-    paddingHorizontal: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 24,
-    gap: 8,
-  },
-  title: { fontSize: 19, color: '#222222', fontWeight: '700', flex: 1 },
-  delete: {
-    paddingVertical: 10,
-    paddingHorizontal: 9,
-    borderRadius: 5,
-    backgroundColor: '#FFF0F3',
-  },
-  deleteText: { color: '#F33C66', fontSize: 12, fontWeight: '500' },
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
+  fallbackSemibold: { fontWeight: '600' },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
+  sheet: { height: '92%', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: Palette.gray50, paddingTop: 24, paddingHorizontal: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, gap: 24, minHeight: 44 },
+  title: { fontSize: 24, lineHeight: 32, letterSpacing: -0.48, color: Palette.gray900, flex: 1, includeFontPadding: false },
+  delete: { flexDirection: 'row', gap: 4, height: 44, paddingLeft: 8, paddingRight: 12, borderRadius: 6, backgroundColor: '#FFedef', alignItems: 'center', justifyContent: 'center' },
+  deleteText: { color: '#BA0527', fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding: false },
+  trashIcon: { width: 20, height: 20 },
   scroll: { paddingBottom: 20 },
-  setCard: {
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 8,
-    gap: 10,
-  },
-  setRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  setLabel: { width: 34, flexShrink: 0, fontSize: 11, color: '#777777' },
-  input: {
-    backgroundColor: '#F0F5FF',
-    minWidth: 59,
-    width: 76,
-    flexShrink: 1,
-    minHeight: 40,
-    paddingHorizontal: 5,
-    borderRadius: 5,
-    textAlign: 'center',
-    color: '#222222',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  repsInput: { minWidth: 42, width: 56 },
-  timeInput: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F5FF', borderRadius: 5, paddingHorizontal: 4, height: 40 },
-  timePart: { width: 28, height: 40, padding: 0, textAlign: 'center', fontSize: 14, fontWeight: '600', color: '#222222' },
-  timeColon: { fontSize: 14, fontWeight: '600', color: '#222222' },
-  unit: { flexShrink: 0, color: '#888888', fontSize: 10 },
-  remove: {
-    marginLeft: 'auto',
-    backgroundColor: '#F2F2F2',
-    width: 36,
-    height: 40,
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  removeText: { fontSize: 23, color: '#777777' },
-  add: {
-    borderWidth: 1,
-    borderColor: '#3972FF',
-    borderRadius: 5,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 7,
-  },
-  addText: { fontSize: 12, color: '#2460E8' },
-  addDisabled: { borderColor: '#E5E5E5' },
-  muted: { color: '#BBBBBB' },
-  restRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: '#DCE6FF',
-    marginTop: 16,
-  },
-  restLabel: { color: '#777777', fontSize: 13 },
-  restControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  restValue: { fontSize: 16, fontWeight: '600', color: '#222222' },
-  step: {
-    width: 36,
-    height: 39,
-    backgroundColor: '#F0F5FF',
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepText: { fontSize: 25, color: '#2460E8' },
-  footer: { marginTop: 'auto', paddingTop: 12 },
-  save: {
-    minHeight: 47,
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#245EE5',
-  },
-  saveText: { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
-  back: { minHeight: 43, alignItems: 'center', justifyContent: 'center' },
-  backText: { fontSize: 12, color: '#555555' },
+  setCard: { backgroundColor: Palette.white, borderWidth: 1, borderColor: Palette.gray100, padding: 12, borderRadius: 8, gap: 16 },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
+  setLabel: { width: 40, flexShrink: 0, textAlign: 'center', fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray600, includeFontPadding: false },
+  input: { backgroundColor: Palette.blue50, height: 44, paddingHorizontal: 4, paddingVertical: 0, borderRadius: 8, textAlign: 'center', color: Palette.gray900, fontSize: 20, letterSpacing: -0.4, includeFontPadding: false },
+  repsInput: { width: 50, marginLeft: 12 },
+  timeInput: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.blue50, borderRadius: 8, width: 80, height: 44, marginLeft: 12 },
+  timePart: { width: 26, height: 44, padding: 0, textAlign: 'center', fontSize: 20, letterSpacing: -0.4, color: Palette.gray900, includeFontPadding: false },
+  timeColon: { fontSize: 20, color: Palette.gray900, includeFontPadding: false },
+  unit: { flexShrink: 0, color: Palette.gray600, fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding: false },
+  remove: { marginLeft: 'auto', width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  removeIcon: { width: 44, height: 44 },
+  add: { borderWidth: 1.5, borderColor: Palette.blue600, borderRadius: 6, height: 44, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  addText: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.blue600, includeFontPadding: false },
+  addDisabled: { borderColor: Palette.gray200, backgroundColor: Palette.white },
+  muted: { color: '#B8B8B8' },
+  restRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Palette.white, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: Palette.blue200, marginTop: 16, gap: 4 },
+  restLabel: { color: Palette.gray600, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, flexShrink: 1, includeFontPadding: false },
+  restControls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  restValue: { width: 80, textAlign: 'center', fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray900, includeFontPadding: false },
+  step: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  stepIcon: { width: 44, height: 44 },
+  footer: { marginTop: 'auto', paddingTop: 12, gap: 8 },
+  save: { minHeight: 52, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.blue600 },
+  saveText: { color: Palette.white, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
+  back: { minHeight: 52, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.gray50 },
+  backText: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, color: Palette.gray700, includeFontPadding: false },
+  savePressed: { backgroundColor: Palette.blue700 },
+  neutralPressed: { backgroundColor: Palette.gray200, opacity: 0.7 },
+  lightPressed: { backgroundColor: Palette.blue100, opacity: 0.7 },
+  deletePressed: { backgroundColor: '#FFD5DC' },
   disabled: { opacity: 0.4 },
 });

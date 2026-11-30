@@ -1,3 +1,9 @@
+import { useFonts } from 'expo-font';
+import { Image } from 'expo-image';
+import { reportTheme } from '@/components/workout-result/reportTheme';
+import { ComparisonChip } from '@/components/workout-result/ComparisonChip';
+import { useExerciseScoreHistory } from '@/hooks/useExerciseScoreHistory';
+import { workoutReportTitle } from '@/services/workoutReportDate';
 /**
  * F01 오늘의 결과 (Daily Report 시안 기반)
  *
@@ -6,10 +12,10 @@
  *  - 오늘 운동 난이도·불편함 남기기 → F02 (workout-feedback)
  *  - 홈으로 → 홈 탭
  */
-import { router, Stack, type Href } from 'expo-router';
+import { router, Stack, useFocusEffect, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, type ReactNode } from 'react';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Card } from '@/components/ui/Card';
@@ -23,7 +29,8 @@ import { useWorkoutResultReport, type WorkoutResultView } from '@/hooks/useWorko
 import { useWorkoutResultStore } from '@/stores/useWorkoutResultStore';
 import type { ExerciseResult } from '@/types/workoutResult';
 
-const WEEKLY_GOAL_STEPS = 4;
+import { WorkoutWeeklyGoalCard } from '@/components/workout-result/WorkoutWeeklyGoalCard';
+import { GradientFill } from '@/components/workout-preparation/GradientFill';
 
 function StatusCard({
   title,
@@ -55,17 +62,32 @@ function computeRoutineScore(result: WorkoutResultView): number | undefined {
   return scored.reduce((a, b) => a + b, 0) / scored.length;
 }
 
+function ExerciseComparison({exercise,date}:{exercise:ExerciseResult;date?:string|null}) {
+ const {postureScore,isLoading,error}=useExerciseScoreHistory(exercise.exerciseId,exercise.exerciseName,30);
+ const previous=date?postureScore?.history.filter(p=>p.date<date).at(-1):undefined;
+ const delta=exercise.score!==undefined&&previous?Math.round(exercise.score)-Math.round(previous.score):undefined;
+ return isLoading||error||exercise.score===undefined?null:<ComparisonChip delta={delta}/>;
+}
+
 export default function WorkoutResultScreen() {
   const insets = useSafeAreaInsets();
+  useFonts({'Pretendard-SemiBold':require('../../assets/fonts/Pretendard-SemiBold.otf'),'Pretendard-Regular':require('../../assets/fonts/Pretendard-Regular.otf')});
   const storeResult = useWorkoutResultStore((state) => state.result);
   const navigate = useNavigationLock();
+  const isWorkoutEntry = !!storeResult && 'openedFrom' in storeResult && storeResult.openedFrom === 'workout';
+  const reportDate = storeResult?.reportDate ?? null;
+  const goHome = () => navigate(() => router.dismissTo('/home'));
+  useFocusEffect(useCallback(() => {
+    if (!isWorkoutEntry) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { router.dismissTo('/home'); return true; });
+    return () => back.remove();
+  }, [isWorkoutEntry]));
 
   const apiSessionId = storeResult?.source === 'api' ? storeResult.sessionId : null;
   const isApiMode = apiSessionId !== null;
   const report = useWorkoutResultReport(apiSessionId);
   const mockResult = storeResult?.source === 'mock' ? storeResult : null;
   const result: WorkoutResultView | null = isApiMode ? report.view : mockResult;
-  const isRecordSession = storeResult !== null && 'openedFrom' in storeResult && storeResult.openedFrom === 'record';
 
   const handleBack = () =>
     navigate(() => {
@@ -80,6 +102,7 @@ export default function WorkoutResultScreen() {
       router.push({
         pathname: '/workout-result-detail',
         params: {
+          reportDate: storeResult && 'reportDate' in storeResult ? storeResult.reportDate ?? '' : '',
           exerciseId: exercise.exerciseId,
           exerciseName: exercise.exerciseName,
           completedSets: String(exercise.completedSets),
@@ -95,16 +118,10 @@ export default function WorkoutResultScreen() {
       } as unknown as Href)
     );
 
-  const now = new Date();
-  const reportDate = result?.recentScores?.at(-1)?.date;
-  const parsedDate = reportDate ? new Date(`${reportDate}T00:00:00`) : null;
-  const displayDate =
-    isRecordSession && parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : now;
-  const headerTitle = `${displayDate.getMonth() + 1}월 ${displayDate.getDate()}일 운동 리포트`;
+  const headerTitle = workoutReportTitle(storeResult && 'reportDate' in storeResult ? storeResult.reportDate : null);
 
   const routineScore = result ? computeRoutineScore(result) : undefined;
-  const rawWeeklyCount = result?.weeklyWorkoutCount;
-  const weeklyCount = typeof rawWeeklyCount === 'number' && Number.isFinite(rawWeeklyCount) ? rawWeeklyCount : 1;
+
 
   let resultStatus: ReactNode = null;
   if (isApiMode && !result) {
@@ -124,21 +141,21 @@ export default function WorkoutResultScreen() {
   }
 
   return (
-    <View style={[resultStyles.screen, { paddingTop: insets.top }]}>
-      <Stack.Screen options={{ animation: 'fade' }} />
+    <View style={[resultStyles.screen, reportTheme.screen, isWorkoutEntry && styles.workoutScreen, { paddingTop: insets.top }]}>
+      <Stack.Screen options={{ animation: 'fade', gestureEnabled: !isWorkoutEntry }} />
       <StatusBar style="dark" />
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + (isWorkoutEntry ? 112 : 28) }]}
         showsVerticalScrollIndicator={false}>
-        <Pressable
-          style={styles.backButton}
+        {!isWorkoutEntry && <Pressable
+          style={({pressed})=>[styles.backButton,pressed&&{backgroundColor:'#DCE9FF'}]}
           onPress={handleBack}
           accessibilityRole="button"
           accessibilityLabel="뒤로 가기">
-          <Text style={styles.backArrow}>←</Text>
-        </Pressable>
-        <Text style={styles.pageTitle} accessibilityRole="header">
+          <Image source={require('../../assets/images/report/back.svg')} style={{width:24,height:24}}/>
+        </Pressable>}
+        <Text style={[styles.pageTitle, isWorkoutEntry && {marginTop:8}]} accessibilityRole="header">
           {headerTitle}
         </Text>
         {result && (
@@ -155,44 +172,9 @@ export default function WorkoutResultScreen() {
 
         {result ? (
           <View style={styles.cards}>
-            <Card style={[resultStyles.card, styles.weeklyCard]}>
-              <Text style={styles.weeklyLabel}>
-                이번 주 <Text style={styles.weeklyHighlight}>{weeklyCount}번째</Text>
-              </Text>
-              <View style={styles.weeklyBarWrap}>
-                <View style={styles.weeklyBarTrack}>
-                  <View
-                    style={[
-                      styles.weeklyBarFill,
-                      { width: `${Math.min(100, Math.round((Math.min(weeklyCount, WEEKLY_GOAL_STEPS) / WEEKLY_GOAL_STEPS) * 100))}%` },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.weeklyFlameBadge,
-                      {
-                        left: `${Math.min(86, Math.max(8, Math.round((Math.min(weeklyCount, WEEKLY_GOAL_STEPS) / WEEKLY_GOAL_STEPS) * 100) - 8))}%`,
-                      },
-                    ]}>
-                    <Text style={styles.weeklyFlameText}>🔥</Text>
-                  </View>
-                </View>
-                <View style={styles.weeklyDotsOverlay} pointerEvents="none">
-                  {Array.from({ length: WEEKLY_GOAL_STEPS }).map((_, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.weeklyDot,
-                        idx + 1 <= weeklyCount && styles.weeklyDotHidden,
-                      ]}
-                    />
-                  ))}
-                </View>
-              </View>
-            </Card>
-
+            {isWorkoutEntry && <WorkoutWeeklyGoalCard reportDate={reportDate} />}
             <View style={styles.scoreHeroCard}>
-              <Text style={styles.scoreHeroLabel}>오늘의 자세 점수</Text>
+              <Text style={styles.scoreHeroLabel}>{isWorkoutEntry ? '오늘의 자세 점수' : '종합 자세 점수'}</Text>
               <View style={styles.scoreHeroRow}>
                 <Text style={styles.scoreHeroValue}>
                   {routineScore !== undefined ? formatScore(routineScore) : '-'}
@@ -206,7 +188,7 @@ export default function WorkoutResultScreen() {
               <StatusCard title="최근 기록을 불러오지 못했어요" body={report.recent.error} onRetry={report.recent.retry} />
             ) : null}
 
-            <Card style={resultStyles.card}>
+            <Card style={reportTheme.card}>
               <Text style={styles.sectionTitle}>종목별 점수</Text>
               <View style={styles.exerciseList}>
                 {result.exercises.map((exercise, index) => (
@@ -225,7 +207,7 @@ export default function WorkoutResultScreen() {
                       <Text style={styles.exerciseScore}>
                         {exercise.score !== undefined ? formatScore(exercise.score) : '-'}
                       </Text>
-                      <Text style={styles.chevron}>›</Text>
+                      <ExerciseComparison exercise={exercise} date={storeResult && 'reportDate' in storeResult ? storeResult.reportDate : null}/><Image source={require('../../assets/images/report/chevron.svg')} style={{width:24,height:24}}/>
                     </View>
                   </Pressable>
                 ))}
@@ -241,31 +223,41 @@ export default function WorkoutResultScreen() {
           </View>
         )}
       </ScrollView>
+      {isWorkoutEntry && <View style={[styles.workoutFooter, {paddingBottom: insets.bottom + 16}]}>
+        <GradientFill from="rgba(240,245,255,0)" to="#F0F5FF" />
+        <Pressable accessibilityRole="button" onPress={goHome} style={({pressed}) => [styles.workoutHome, pressed && {backgroundColor:'#1D4BA7'}]}>
+          <Text style={styles.workoutHomeText}>홈으로</Text>
+        </Pressable>
+      </View>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  workoutScreen: {backgroundColor:'#F0F5FF', backgroundImage:'none'},
+  workoutFooter: {position:'absolute',left:0,right:0,bottom:0,padding:16},
+  workoutHome: {height:52,borderRadius:8,backgroundColor:'#2060DF',alignItems:'center',justifyContent:'center'},
+  workoutHomeText: {fontFamily:'Pretendard-SemiBold',fontSize:16,lineHeight:24,letterSpacing:-0.32,color:'#FFFFFF'},
   scroll: { flex: 1 },
-  content: { paddingHorizontal: RESULT_SCREEN_PADDING, paddingTop: 12 },
+  content: { paddingHorizontal: RESULT_SCREEN_PADDING, paddingTop: 16 },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 999,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
+    shadowOpacity: 0,
     shadowOffset: { width: 0, height: 2 },
     shadowRadius: 8,
-    elevation: 2,
+    elevation: 0,
   },
-  backArrow: { fontSize: 18, fontWeight: '600', color: '#111827' },
-  pageTitle: { marginTop: 18, fontSize: 24, fontWeight: '800', color: '#111827', letterSpacing: -0.4 },
-  summarySubtitle: { marginTop: 6, fontSize: 13, color: '#6B7280' },
+  backArrow: { fontSize: 18, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F' },
+  pageTitle: { marginTop: 16, fontSize: 24,lineHeight:32,includeFontPadding:false, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F', letterSpacing: -0.4 },
+  summarySubtitle: {fontFamily:'Pretendard-Regular',letterSpacing:-0.28, marginTop: 8, fontSize: 14, lineHeight:22, color: '#535353' },
   mockLabel: { marginTop: 4, fontSize: 11, color: PrepColors.line },
-  cards: { marginTop: 16, gap: 12 },
+  cards: { marginTop: 16, gap: 8 },
   weeklyCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,7 +265,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 18,
   },
-  weeklyLabel: { fontSize: 15, fontWeight: '700', color: '#111827' },
+  weeklyLabel: { fontSize: 15, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F' },
   weeklyHighlight: { color: '#2563EB' },
   weeklyBarWrap: {
     width: '56%',
@@ -306,7 +298,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowOffset: { width: 0, height: 2 },
     shadowRadius: 4,
-    elevation: 2,
+    elevation: 0,
   },
   weeklyFlameText: { fontSize: 12 },
   weeklyDotsOverlay: {
@@ -320,29 +312,29 @@ const styles = StyleSheet.create({
   weeklyDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#D1D5DB' },
   weeklyDotHidden: { opacity: 0 },
   scoreHeroCard: {
-    borderRadius: 18,
-    backgroundColor: '#1D61E7',
-    paddingHorizontal: 20,
-    paddingVertical: 20,
+    borderRadius: 8,
+    backgroundColor: '#3677F8',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  scoreHeroLabel: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.88)' },
-  scoreHeroRow: { marginTop: 12, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  scoreHeroValue: { fontSize: 44, fontWeight: '800', color: '#FFFFFF', letterSpacing: -1 },
-  scoreHeroMax: { fontSize: 18, fontWeight: '600', color: 'rgba(255,255,255,0.72)' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 6 },
+  scoreHeroLabel: { fontSize: 16, lineHeight:24, fontFamily: 'Pretendard-SemiBold', color: '#FFFFFF', letterSpacing:-0.32, includeFontPadding:false },
+  scoreHeroRow: { marginTop: 4, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  scoreHeroValue: { fontSize: 56, lineHeight:72,includeFontPadding:false, fontFamily: 'Pretendard-SemiBold', color: '#FFFFFF', letterSpacing: -1 },
+  scoreHeroMax: { fontSize: 20,lineHeight:28, fontFamily: 'Pretendard-SemiBold', color: 'rgba(255,255,255,0.72)' },
+  sectionTitle: { fontSize: 16,lineHeight:24,letterSpacing:-0.32, fontFamily: 'Pretendard-SemiBold', color: '#727272', includeFontPadding:false, marginBottom: 6 },
   exerciseList: { marginTop: 4 },
   exerciseRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
-  exerciseRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E5E7EB' },
+  exerciseRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#F2F2F2' },
   exerciseRowPressed: { opacity: 0.6 },
-  exerciseName: { fontSize: 15, fontWeight: '600', color: '#111827', flex: 1 },
+  exerciseName: { fontSize: 16,lineHeight:24,letterSpacing:-0.32, includeFontPadding:false, fontFamily: 'Pretendard-SemiBold', color: '#535353', flex: 1 },
   exerciseRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  exerciseScore: { fontSize: 16, fontWeight: '700', color: '#111827' },
-  chevron: { fontSize: 18, color: '#9CA3AF', fontWeight: '600' },
+  exerciseScore: { fontSize: 20,lineHeight:28,letterSpacing:-0.4, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F' },
+  chevron: { fontSize: 18, color: '#9CA3AF', fontFamily: 'Pretendard-SemiBold' },
   empty: { marginTop: 18 },
   emptyBody: { marginTop: 6 },
   actions: { marginTop: 18 },

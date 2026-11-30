@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card';
 import type { PostureScorePoint } from '@/types/workoutResult';
 
 import { formatScore, formatShortDate } from './format';
-import { resultStyles } from './resultStyles';
+import { reportTheme } from './reportTheme';
 
 const CHART_HEIGHT = 96;
 const PAD_X = 24;
@@ -16,7 +16,8 @@ export function RecentScoreLineChart({ points }: { points?: PostureScorePoint[] 
   const [width, setWidth] = useState(0);
   const items = (Array.isArray(points) ? points : [])
     .filter((p) => typeof p?.date === 'string' && typeof p?.score === 'number' && Number.isFinite(p.score))
-    .slice(-5);
+    .sort((a,b)=>a.date.localeCompare(b.date))
+    .filter((p,i,all)=>i===all.length-1||p.date!==all[i+1].date).slice(-5);
   const hasData = items.length > 0;
 
   const scores = items.map((p) => Math.min(100, Math.max(0, p.score)));
@@ -30,19 +31,20 @@ export function RecentScoreLineChart({ points }: { points?: PostureScorePoint[] 
     width > PAD_X * 2 && items.length > 0
       ? items.map((_, i) => {
           const usableW = width - PAD_X * 2;
-          const x = items.length === 1 ? width / 2 : PAD_X + (usableW * i) / (items.length - 1);
+          const x = items.length === 1 ? width * 0.065 : width * (i + 0.5) / items.length;
           const ratio = plotMax === plotMin ? 0.5 : (scores[i] - plotMin) / (plotMax - plotMin);
           const usableH = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
-          const y = PAD_TOP + usableH * (1 - ratio);
+          const y = items.length === 1 ? 8 : PAD_TOP + usableH * (1 - ratio);
           return { x, y, score: scores[i] };
         })
       : [];
 
   return (
-    <Card style={resultStyles.card}>
+    <Card style={reportTheme.card}>
       <Text style={styles.title}>최근 기록과 비교</Text>
       {hasData ? (
         <View style={styles.chartWrap}>
+          {items.length===1&&<View pointerEvents="none" style={{position:'absolute',left:'17%',right:0,top:0,bottom:0,backgroundColor:'#FAFAFA',borderRadius:8,alignItems:'center',justifyContent:'center',zIndex:1}}><Text style={{fontFamily:'Pretendard-SemiBold',fontSize:13,lineHeight:18,letterSpacing:-0.26,color:'#959595',textAlign:'center'}}>비교할 과거 기록이 없어요</Text></View>}
           <View style={styles.plotArea} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
             {coords.slice(0, -1).map((from, idx) => {
               const to = coords[idx + 1];
@@ -78,7 +80,7 @@ export function RecentScoreLineChart({ points }: { points?: PostureScorePoint[] 
                       style={[
                         styles.badge,
                         isLast ? styles.badgeLast : styles.badgeFirst,
-                        { left: Math.max(4, Math.min(width - 48, pt.x - 20)), top: pt.y + 10 },
+                        { left: Math.max(0, Math.min(width - 48, pt.x - 20)), top: pt.y + 10 },
                       ]}>
                       <Text style={[styles.badgeText, isLast && styles.badgeTextLast]}>{formatScore(pt.score)}</Text>
                     </View>
@@ -91,7 +93,7 @@ export function RecentScoreLineChart({ points }: { points?: PostureScorePoint[] 
             {items.map((item, idx) => {
               const isLast = idx === items.length - 1;
               return (
-                <Text key={`${item.date}-${idx}`} style={[styles.dateText, isLast && styles.dateTextLast]}>
+                <Text key={`${item.date}-${idx}`} style={[styles.dateText, {width:items.length===1?'13%':`${100/items.length}%`,textAlign:'center'}, isLast && styles.dateTextLast]}>
                   {formatShortDate(item.date)}
                 </Text>
               );
@@ -106,10 +108,10 @@ export function RecentScoreLineChart({ points }: { points?: PostureScorePoint[] 
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  title: { fontSize: 16,lineHeight:24,letterSpacing:-0.32, fontFamily: 'Pretendard-SemiBold', color: '#727272' },
   chartWrap: { marginTop: 12 },
   plotArea: { height: CHART_HEIGHT, position: 'relative' },
-  segment: { position: 'absolute', height: 3, backgroundColor: '#5B8DEF', borderRadius: 2 },
+  segment: { position: 'absolute', height: 3, backgroundColor: '#6298FF', borderRadius: 2 },
   dot: { position: 'absolute', width: 10, height: 10, borderRadius: 5, backgroundColor: '#4A7DF3' },
   badge: {
     position: 'absolute',
@@ -120,12 +122,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   badgeFirst: { backgroundColor: '#F3F4F6' },
-  badgeLast: { backgroundColor: '#DBEAFE' },
-  badgeText: { fontSize: 12, fontWeight: '600', color: '#4B5563' },
+  badgeLast: { backgroundColor: '#DCE9FF' },
+  badgeText: { fontSize: 12, fontFamily: 'Pretendard-SemiBold', color: '#4B5563' },
   badgeTextLast: { color: '#1D4ED8' },
-  datesRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10, marginTop: 4 },
-  datesRowSingle: { justifyContent: 'center' },
-  dateText: { fontSize: 12, color: '#6B7280' },
-  dateTextLast: { fontWeight: '700', color: '#111827' },
+  datesRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 0, marginTop: 4 },
+  datesRowSingle: { justifyContent: 'flex-start' },
+  dateText: { fontSize: 14, lineHeight:22, color: '#727272' },
+  dateTextLast: { fontFamily: 'Pretendard-SemiBold', color: '#727272' },
   emptyText: { marginTop: 10, fontSize: 13, lineHeight: 19, color: '#6B7280' },
 });
