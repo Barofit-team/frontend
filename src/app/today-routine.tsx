@@ -1,3 +1,4 @@
+import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
@@ -15,7 +16,9 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
-import { ArrowLeftIcon } from '@/components/home/HomeIcons';
+import { Image } from 'expo-image';
+import { useFonts } from 'expo-font';
+import { DesignFonts, Palette } from '@/constants/designTokens';
 import { ExerciseSetSheet } from '@/components/home/ExerciseSetSheet';
 import { RoutineExerciseRow } from '@/components/home/RoutineExerciseRow';
 import { RoutineMetrics } from '@/components/home/RoutineMetrics';
@@ -46,6 +49,7 @@ import { assertDailyWorkoutAvailable } from '@/services/dailyWorkoutPolicy';
 import { kstDateOf } from '@/services/kstDate';
 import { restoredPosition } from '@/components/workout-session/sessionResume';
 import { assignWorkoutPlan } from '@/services/routineService';
+import { rememberEditedRoutine } from '@/services/editedRoutineStorage';
 import {
   estimateRoutineMetrics,
   toIsoDateString,
@@ -62,8 +66,15 @@ import type {
 
 export default function TodayRoutineScreen() {
   const insets = useSafeAreaInsets();
+  const [fontsLoaded] = useFonts({
+    [DesignFonts.regular]: require('@/assets/fonts/Pretendard-Regular.otf'),
+    [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf'),
+  });
+  const semibold = fontsLoaded ? styles.semibold : styles.fallbackSemibold;
+  const regular = fontsLoaded ? styles.regular : undefined;
   const owner = useAuthStore((s) => s.user?.id);
   const source = useTodayRoutineStore((s) => s.routineSnapshot);
+  const entryMetrics = useTodayRoutineStore((s) => s.entryMetrics);
   // 오늘은 Routine 당일 계획과 같은 한국 시간(Asia/Seoul) 기준이다(기기 시간대와 무관)
   const today = kstDateOf(Date.now()) ?? toIsoDateString(new Date());
   const date = useTodayRoutineStore((s) => s.planDate) ?? today;
@@ -202,6 +213,12 @@ export default function TodayRoutineScreen() {
       setDraft(editableRoutine(day.routine));
       setExpectedId(day.routine.id);
       await cachePlan(owner, day);
+      await rememberEditedRoutine(owner, date, source, day.routine, changed || force, {
+        durationMinutes: day.estimatedMinutes ?? estimateRoutineMetrics(day.routine).durationMinutes,
+        calories: day.estimatedKcal ?? null,
+      }).catch(() => {
+        Alert.alert('루틴 저장 완료', '루틴은 저장했지만 편집 목록을 보관하지 못했어요. 홈에서 다시 확인해 주세요.');
+      });
       void useWeeklyPlanStore.getState().loadWeeklyPlan();
       return day;
     } finally {
@@ -258,6 +275,19 @@ export default function TodayRoutineScreen() {
       showError(e);
     }
   };
+  const [replaceVisible,setReplaceVisible]=useState(false);
+  const replacementDecision=useRef<((confirmed:boolean)=>void)|null>(null);
+  const confirmReplacement=()=>new Promise<boolean>(resolve=>{
+    replacementDecision.current=resolve;
+    setReplaceVisible(true);
+  });
+  const resolveReplacement=(confirmed:boolean)=>{
+    setReplaceVisible(false);
+    const resolve=replacementDecision.current;
+    replacementDecision.current=null;
+    resolve?.(confirmed);
+  };
+  useEffect(()=>()=>{replacementDecision.current?.(false);replacementDecision.current=null},[]);
   const startingLock = useRef(false);
   const start = async () => {
     if (startingLock.current || savingLock.current) return;
@@ -277,14 +307,20 @@ export default function TodayRoutineScreen() {
         const local = await getLocalWorkout(owner);
         await assertDailyWorkoutAvailable(owner, today, local?.sessionId);
         if (local && local.session.routineId !== source?.id) {
-          const ok = await confirmAction('다른 루틴 시작',
-            '진행 중인 운동을 종료하고 새 루틴을 시작할까요? 완료한 세트의 기록은 보존돼요.', '종료하고 시작');
+          const ok = await confirmReplacement();
+          // The paused session may have changed while the confirmation was open.
+          const current = await getLocalWorkout(owner);
+          if (current?.sessionId !== local.sessionId) {
+            if (ok) throw new Error('진행 중인 운동이 변경됐어요. 다시 시작하기를 눌러 주세요.');
+            return;
+          }
           if (!ok || useAuthStore.getState().user?.id !== owner) return;
           await abandonLocalWorkout(owner, local.sessionId);
           useWorkoutDraftStore.getState().clearDraft();
           await flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner);
         }
       }
+      if (useAuthStore.getState().user?.id !== owner) return;
       await startSelectedRoutine();
     } catch (error) { showError(error); }
     finally { startingLock.current = false; }
@@ -304,10 +340,10 @@ export default function TodayRoutineScreen() {
     !dirty && serverDay?.routine?.id === draft?.id
       ? {
           durationMinutes:
-            serverDay?.estimatedMinutes ?? localMetrics?.durationMinutes ?? 0,
-          calories: serverDay?.estimatedKcal ?? null,
+            serverDay?.estimatedMinutes ?? entryMetrics?.durationMinutes ?? localMetrics?.durationMinutes ?? 0,
+          calories: serverDay?.estimatedKcal ?? entryMetrics?.calories ?? null,
         }
-      : localMetrics;
+      : !dirty && entryMetrics ? entryMetrics : localMetrics;
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar style="dark" />
@@ -316,12 +352,18 @@ export default function TodayRoutineScreen() {
           accessibilityRole="button"
           accessibilityLabel="뒤로 가기"
           onPress={back}
-          style={styles.circle}
+          style={({ pressed }) => [styles.circle, pressed && styles.circlePressed]}
         >
-          <ArrowLeftIcon color="#0A2E70" size={19} />
+          <Image
+            source={require('@/assets/images/routine-detail/arrow-forward.svg')}
+            style={styles.backIcon}
+            contentFit="contain"
+            accessible={false}
+          />
         </Pressable>
       </View>
       <ScrollView
+        style={styles.scroll}
         scrollEnabled={!dragging}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
@@ -332,14 +374,16 @@ export default function TodayRoutineScreen() {
           {origin === 'recommended' ||
           (source?.type === 'TEMPLATE' && origin !== 'selected') ? (
             <View style={styles.recommendBadge}>
-              <Text style={styles.recommendBadgeText}>오늘의 추천</Text>
+              <Text style={[styles.recommendBadgeText, semibold]}>오늘의 추천</Text>
             </View>
           ) : null}
-          <Text style={styles.title}>{draft?.name ?? '오늘의 운동 루틴'}</Text>
-          <Text style={styles.description}>
-            {draft?.description ||
-              '나에게 맞는 운동으로 건강한 습관을 만들어 보세요'}
-          </Text>
+          <View style={styles.titleCopy}>
+            <Text style={[styles.title, semibold]}>{draft?.name ?? '오늘의 운동 루틴'}</Text>
+            <Text style={[styles.description, regular]}>
+              {draft?.description ||
+                '나에게 맞는 운동으로 건강한 습관을 만들어 보세요'}
+            </Text>
+          </View>
         </View>
         <View style={styles.body}>
           {error && <Text style={styles.error}>{error}</Text>}
@@ -364,6 +408,8 @@ export default function TodayRoutineScreen() {
                   minutes={metrics?.durationMinutes ?? 0}
                   calories={metrics?.calories ?? null}
                   compact
+                  appearance="detail"
+                  fontsLoaded={fontsLoaded}
                 />
                 <Pressable
                   accessibilityRole="button"
@@ -374,8 +420,9 @@ export default function TodayRoutineScreen() {
                   onPress={() => void toggleReorder()}
                   style={[styles.reorder, reorder && styles.reorderActive]}
                 >
-                  <Text style={[styles.reorderText, reorder && styles.blue]}>
-                    {reorder ? '✓ 순서 저장' : '≡ 순서 변경'}
+                  <Image source={require('@/assets/images/routine-detail/menu.svg')} style={styles.menuIcon} tintColor={reorder ? Palette.blue600 : Palette.gray600} contentFit="contain" accessible={false} />
+                  <Text style={[styles.reorderText, semibold, reorder && styles.blue]}>
+                    {reorder ? '순서 저장' : '순서 변경'}
                   </Text>
                 </Pressable>
               </View>
@@ -384,6 +431,7 @@ export default function TodayRoutineScreen() {
                   <RoutineExerciseRow
                     key={exercise.id}
                     exercise={exercise}
+                    fontsLoaded={fontsLoaded}
                     reorder={reorder}
                     disabled={
                       saving ||
@@ -403,7 +451,7 @@ export default function TodayRoutineScreen() {
               </View>
               {!reorder && (
                 <View style={styles.rest}>
-                  <Text style={styles.restLabel}>종목 간 휴식</Text>
+                  <Text style={[styles.restLabel, semibold]}>종목 간 휴식</Text>
                   <View style={styles.restControls}>
                     <Pressable
                       accessibilityRole="button"
@@ -429,9 +477,9 @@ export default function TodayRoutineScreen() {
                       }
                       style={styles.step}
                     >
-                      <Text style={styles.stepText}>−</Text>
+                      <Image source={require('@/assets/images/routine-detail/minus.svg')} style={styles.stepIcon} contentFit="contain" accessible={false} />
                     </Pressable>
-                    <Text style={styles.restValue}>
+                    <Text style={[styles.restValue, semibold]}>
                       {formatDuration(draft.interExerciseRestSeconds ?? 60)}
                     </Text>
                     <Pressable
@@ -458,7 +506,7 @@ export default function TodayRoutineScreen() {
                       }
                       style={styles.step}
                     >
-                      <Text style={styles.stepText}>+</Text>
+                      <Image source={require('@/assets/images/routine-detail/plus.svg')} style={styles.stepIcon} contentFit="contain" accessible={false} />
                     </Pressable>
                   </View>
                 </View>
@@ -482,7 +530,7 @@ export default function TodayRoutineScreen() {
         <View
           style={[
             styles.footer,
-            { paddingBottom: Math.max(insets.bottom, 18) },
+            { paddingBottom: insets.bottom + 16 },
           ]}
         >
           <Pressable
@@ -502,16 +550,14 @@ export default function TodayRoutineScreen() {
                 styles.disabled,
             ]}
           >
-            <Text style={styles.startText}>
+            <Text style={[styles.startText, semibold]}>
               {saving
                 ? '저장 중…'
                 : savedWorkout
                   ? '운동 재개하기'
                   : date !== today
                     ? '변경사항 저장'
-                    : reorder
-                      ? '시작하기'
-                      : '오늘의 운동 시작하기'}
+                    : '시작하기'}
             </Text>
           </Pressable>
           {date !== today && !savedWorkout && (
@@ -551,111 +597,54 @@ export default function TodayRoutineScreen() {
           }}
         />
       )}
+      <StopWorkoutSheet visible={replaceVisible} busy={false} replaceWorkout onClose={()=>resolveReplacement(false)} onStop={()=>resolveReplacement(true)}/>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F2F2F2' },
-  header: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 14,
-  },
-  circle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#F0F5FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  regular: { fontFamily: DesignFonts.regular, fontWeight: 'normal' },
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
+  fallbackSemibold: { fontWeight: '600' },
+  safeArea: { flex: 1, backgroundColor: Palette.white },
+  scroll: { flex: 1, backgroundColor: Palette.gray100 },
+  header: { backgroundColor: Palette.white, padding: 16 },
+  circle: { backgroundColor: Palette.blue50, width: 44, height: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  circlePressed: { backgroundColor: Palette.blue100 },
+  backIcon: { width: 24, height: 24, transform: [{ scaleX: -1 }] },
   titleSection: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Palette.white,
     paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 22,
-    gap: 9,
+    paddingTop: 8,
+    paddingBottom: 24,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.gray200,
   },
-  recommendBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#2460E8',
-    borderRadius: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  recommendBadgeText: { fontSize: 12, fontWeight: '600', color: '#FFFFFF' },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    color: '#222222',
-  },
-  description: { fontSize: 12, lineHeight: 19, color: '#777777' },
+  titleCopy: { gap: 4 },
+  recommendBadge: { alignSelf: 'flex-start', backgroundColor: Palette.blue100, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  recommendBadgeText: { fontSize: 13, lineHeight: 18, letterSpacing: -0.26, color: Palette.blue600, includeFontPadding: false },
+  title: { fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray900, includeFontPadding: false },
+  description: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray700, includeFontPadding: false },
   body: { padding: 16 },
-  summary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    marginBottom: 10,
-  },
-  reorder: {
-    borderWidth: 1,
-    borderColor: '#D6D6D6',
-    borderRadius: 21,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-  },
-  reorderActive: { borderColor: '#3972FF', backgroundColor: '#F0F5FF' },
-  reorderText: { fontSize: 12, color: '#888888', fontWeight: '500' },
-  blue: { color: '#3972FF' },
+  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8, flexWrap: 'wrap' },
+  reorder: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 36, borderWidth: 1, borderColor: Palette.gray300, backgroundColor: Palette.gray50, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
+  menuIcon: { width: 18, height: 18 },
+  reorderActive: { borderColor: '#3677F8', backgroundColor: Palette.blue50 },
+  reorderText: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray600, includeFontPadding: false },
+  blue: { color: Palette.blue600 },
   list: { gap: 8 },
-  rest: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#BCCFFF',
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  restLabel: { color: '#777777', fontSize: 14 },
-  restControls: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  step: {
-    width: 38,
-    height: 42,
-    backgroundColor: '#F0F5FF',
-    borderRadius: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepText: { color: '#2460E8', fontSize: 27 },
-  restValue: { fontSize: 18, fontWeight: '600', color: '#222222' },
-  footer: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#F2F2F2' },
-  start: {
-    backgroundColor: '#245EE5',
-    minHeight: 49,
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  startText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
+  rest: { backgroundColor: Palette.white, borderWidth: 1, borderColor: Palette.blue200, borderRadius: 8, padding: 12, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  restLabel: { color: Palette.gray600, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, flexShrink: 1, includeFontPadding: false },
+  restControls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  step: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  stepIcon: { width: 44, height: 44 },
+  restValue: { width: 80, textAlign: 'center', fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray900, includeFontPadding: false },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 16, backgroundImage: 'linear-gradient(to bottom, #F2F2F200 0px, #F2F2F2 24.5px)' },
+  start: { backgroundColor: Palette.blue600, minHeight: 52, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  startText: { color: Palette.white, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
   disabled: { opacity: 0.4 },
-  empty: {
-    color: '#888888',
-    fontSize: 14,
-    textAlign: 'center',
-    paddingVertical: 40,
-  },
+  empty: { color: '#888888', fontSize: 14, textAlign: 'center', paddingVertical: 40 },
   error: { color: '#AB3B3B', fontSize: 12, lineHeight: 19, marginBottom: 12 },
   syncNotice: { color: '#777777', fontSize: 12, lineHeight: 19, marginTop: 12 },
-  dateNotice: {
-    color: '#777777',
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 8,
-  },
+  dateNotice: { color: '#777777', fontSize: 11, textAlign: 'center', marginTop: 8 },
 });

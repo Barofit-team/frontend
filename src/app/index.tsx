@@ -74,7 +74,7 @@ export default function Index() {
     <View style={styles.container}>
       <StatusBar style="light" />
       <Image
-        source={require('@/assets/images/splash-logo.png')}
+        source={require('@/assets/images/splash-logo.svg')}
         style={styles.logo}
         contentFit="contain"
         accessibilityLabel="Barofit"
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#3677F8',
   },
   logo: {
-    width: 184,
-    height: 150,
+    width: 173,
+    height: 144,
   },
 });

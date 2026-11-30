@@ -203,10 +203,10 @@ export function DevSessionPreview() {
     <View style={styles.screen}>
       <StatusBar style="light" />
       {phase.kind === 'completed' || duration === null ? (
-        <WorkoutCompleteView />
+        <WorkoutCompleteView onPressReport={close} actionLabel="미리보기 닫기" />
       ) : (
         <>
-          <ExerciseCameraArea onPoseFrame={handlePoseFrame} selectedSide={selectedSide} />
+          <ExerciseCameraArea blurred={pause === 'paused' || pause === 'stop-confirm'} onPoseFrame={handlePoseFrame} selectedSide={selectedSide} />
           <PhaseTimer
             key={phase.id}
             durationSeconds={duration}

@@ -16,6 +16,7 @@ public final class BarofitPoseCameraView: ExpoView, AVCaptureVideoDataOutputSamp
   private let sessionQueue = DispatchQueue(label: "com.barofit.posecamera.sessionQueue")
   private let videoOutputQueue = DispatchQueue(label: "com.barofit.posecamera.videoOutputQueue")
 
+  private let previewBlur = UIVisualEffectView()
   private let previewLayer = AVCaptureVideoPreviewLayer()
 
   private var detector: PoseLandmarker?
@@ -36,6 +37,8 @@ public final class BarofitPoseCameraView: ExpoView, AVCaptureVideoDataOutputSamp
     previewLayer.session = session
     previewLayer.videoGravity = .resizeAspectFill
     layer.addSublayer(previewLayer)
+    previewBlur.isUserInteractionEnabled = false
+    addSubview(previewBlur)
 
     NotificationCenter.default.addObserver(
       self,
@@ -66,11 +69,16 @@ public final class BarofitPoseCameraView: ExpoView, AVCaptureVideoDataOutputSamp
     }
   }
 
+  func setPreviewBlurRadius(_ radius: Double) {
+    previewBlur.effect = radius > 0 ? UIBlurEffect(style: .regular) : nil
+  }
+
   public override func layoutSubviews() {
     super.layoutSubviews()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     previewLayer.frame = bounds
+    previewBlur.frame = bounds
     CATransaction.commit()
   }
 

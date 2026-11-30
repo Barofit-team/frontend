@@ -10,11 +10,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RecommendedRoutineItem } from '@/types/weeklyPlan';
-import { ChevronRightIcon } from './HomeIcons';
+import { Image } from 'expo-image';
+import { useFonts } from 'expo-font';
+import { DesignFonts, Palette } from '@/constants/designTokens';
 import { RoutineMetrics } from './RoutineMetrics';
 
 const FILTERS = [
-  '전체',
   '상체',
   '하체',
   '유산소',
@@ -42,6 +43,11 @@ export function RoutinePickerSheet({
   onSelect,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [fontsLoaded] = useFonts({
+    [DesignFonts.regular]: require('@/assets/fonts/Pretendard-Regular.otf'),
+    [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf'),
+  });
+  const semi = fontsLoaded ? styles.semibold : styles.fallbackSemibold;
   const [filter, setFilter] = useState<string>('전체');
   const list = useMemo(
     () =>
@@ -74,14 +80,14 @@ export function RoutinePickerSheet({
           accessibilityViewIsModal
         >
           <View style={styles.header}>
-            <Text style={styles.title}>바로핏 운동 루틴</Text>
+            <Text style={[styles.title, semi]}>바로핏 운동 루틴</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="닫기"
               onPress={onClose}
               style={styles.close}
             >
-              <Text style={styles.closeText}>×</Text>
+              <Image source={require('@/assets/images/home/navigation/picker-close.svg')} style={styles.closeIcon} contentFit="contain" accessible={false} />
             </Pressable>
           </View>
           <ScrollView
@@ -95,12 +101,13 @@ export function RoutinePickerSheet({
                 key={item}
                 accessibilityRole="button"
                 accessibilityState={{ selected: filter === item }}
-                onPress={() => setFilter(item)}
+                onPress={() => setFilter(filter === item ? '전체' : item)}
                 style={[styles.chip, filter === item && styles.chipActive]}
               >
                 <Text
                   style={[
                     styles.chipText,
+                    semi,
                     filter === item && styles.chipTextActive,
                   ]}
                 >
@@ -133,20 +140,22 @@ export function RoutinePickerSheet({
                   ]}
                 >
                   <View style={styles.info}>
-                    <Text style={styles.name}>{item.title}</Text>
+                    <Text style={[styles.name, semi]}>{item.title}</Text>
                     <RoutineMetrics
                       count={item.exerciseCount}
                       minutes={item.durationMinutes}
                       calories={item.calories}
                       compact
+                      appearance="picker"
+                      fontsLoaded={fontsLoaded}
                     />
                   </View>
                   <View style={styles.tag}>
-                    <Text style={styles.tagText}>
+                    <Text style={[styles.tagText, semi]}>
                       {item.category === '심폐' ? '유산소' : item.category}
                     </Text>
                   </View>
-                  <ChevronRightIcon size={13} color="#777777" />
+                  <Image source={require('@/assets/images/home/navigation/picker-chevron.svg')} style={styles.chevron} contentFit="contain" accessible={false} />
                 </Pressable>
               ))
             )}
@@ -157,79 +166,27 @@ export function RoutinePickerSheet({
   );
 }
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.48)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    height: '91%',
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    paddingTop: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginBottom: 14,
-  },
-  title: { fontSize: 19, fontWeight: '700', color: '#222222' },
-  close: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: '#F4F4F4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeText: { color: '#777777', fontSize: 25, lineHeight: 28 },
-  filterScroll: { height: 54, maxHeight: 54, flexGrow: 0, flexShrink: 0 },
-  filters: {
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    gap: 8,
-    paddingBottom: 16,
-  },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: '#EAEAEA',
-    borderRadius: 20,
-    backgroundColor: '#FAFAFA',
-  },
-  chipActive: { backgroundColor: '#222222', borderColor: '#222222' },
-  chipText: { color: '#666666', fontSize: 12, fontWeight: '500' },
-  chipTextActive: { color: '#FFFFFF', fontWeight: '600' },
-  list: { paddingHorizontal: 20, paddingBottom: 16, gap: 9 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#EAEAEA',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 15,
-    minHeight: 76,
-  },
-  info: { flex: 1, gap: 7 },
-  name: { fontSize: 14, fontWeight: '600', color: '#222222' },
-  tag: {
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-    backgroundColor: '#EAF0FF',
-    borderRadius: 6,
-  },
-  tagText: { fontSize: 11, fontWeight: '600', color: '#3972FF' },
+  semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
+  fallbackSemibold: { fontWeight: '600' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  sheet: { height: '92%', backgroundColor: Palette.gray50, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 24 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 16, gap: 24 },
+  title: { flex: 1, fontSize: 24, lineHeight: 32, letterSpacing: -0.48, color: Palette.gray900, includeFontPadding: false },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  closeIcon: { width: 44, height: 44 },
+  chevron: { width: 24, height: 24 },
+  filterScroll: { height: 66, maxHeight: 66, flexGrow: 0, flexShrink: 0 },
+  filters: { alignItems: 'flex-start', paddingHorizontal: 16, gap: 4, paddingBottom: 24 },
+  chip: { paddingHorizontal: 16, paddingVertical: 8, borderWidth: 1, borderColor: Palette.gray200, borderRadius: 999, backgroundColor: Palette.gray50 },
+  chipActive: { backgroundColor: Palette.gray900, borderColor: Palette.gray900 },
+  chipText: { color: Palette.gray700, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
+  chipTextActive: { color: Palette.white },
+  list: { paddingHorizontal: 16, paddingBottom: 16, gap: 8 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: Palette.gray100, backgroundColor: Palette.white, borderRadius: 8, paddingLeft: 16, paddingRight: 8, paddingVertical: 12, minHeight: 76 },
+  info: { flex: 1, gap: 4 },
+  name: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, color: Palette.gray900, includeFontPadding: false },
+  tag: { paddingHorizontal: 8, paddingVertical: 4, backgroundColor: Palette.blue100, borderRadius: 8 },
+  tagText: { fontSize: 13, lineHeight: 18, letterSpacing: -0.26, color: Palette.blue600, includeFontPadding: false },
   pressed: { opacity: 0.65 },
-  empty: {
-    paddingVertical: 50,
-    textAlign: 'center',
-    color: '#888888',
-    fontSize: 14,
-  },
+  empty: { paddingVertical: 50, textAlign: 'center', color: Palette.gray600, fontSize: 14 },
 });

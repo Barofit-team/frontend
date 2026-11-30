@@ -47,6 +47,8 @@ export interface PostureScoreHistory {
 }
 
 export interface WorkoutSessionResult {
+  openedFrom?: 'record' | 'workout';
+  reportDate?: string | null;
   sessionId: string;
   source: WorkoutResultSource;
   completedSets: number;

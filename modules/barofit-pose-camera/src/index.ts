@@ -30,6 +30,8 @@ export interface CameraStatusPayload {
 interface NativePoseCameraProps extends ViewProps {
   active?: boolean;
   frontCamera?: boolean;
+  /** Display-only camera blur; never changes pose frames. */
+  previewBlurRadius?: number;
   style?: StyleProp<ViewStyle>;
   onPose?: (event: NativeSyntheticEvent<PoseEventPayload>) => void;
   onPoseError?: (event: NativeSyntheticEvent<PoseErrorPayload>) => void;
@@ -39,6 +41,8 @@ interface NativePoseCameraProps extends ViewProps {
 export interface PoseCameraViewProps extends ViewProps {
   active?: boolean;
   frontCamera?: boolean;
+  /** Display-only camera blur; never changes pose frames. */
+  previewBlurRadius?: number;
   style?: StyleProp<ViewStyle>;
   onPoseFrame?: (frame: PoseFrame, meta: { frameId: number; inferenceMs: number }) => void;
   onPoseError?: (error: PoseErrorPayload) => void;

@@ -1,3 +1,7 @@
+import { getWeeklyGoalProgress } from '@/services/routineService';
+import { getMondayOfWeek, toIsoDateString } from '@/services/weeklyPlanService';
+import { Image as ExpoImage } from 'expo-image';
+import { useFonts } from 'expo-font';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useRef, useState } from 'react';
@@ -22,11 +26,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 
-import {
-  ChevronRightIcon,
-  ProfileTabIcon,
-  SolidPencilIcon,
-} from '@/components/home/HomeIcons';
+
 import { ApiError } from '@/services/api';
 import { initCrossPlatformAlarm } from '@/services/inactivityAlarmService';
 import { updateMyProfile } from '@/services/onboardingService';
@@ -101,16 +101,12 @@ const GOAL_LABEL_MAP: Record<ExerciseGoal, string> = {
   HABIT: '운동 습관 형성',
 };
 
-function goalIconUri(goal: ExerciseGoal, selected: boolean): string {
-  const paths: Record<ExerciseGoal, string> = {
-    WEIGHT_LOSS: '<path d="M12 2C9 6 5 9 5 14a7 7 0 0 0 14 0c0-3-2-6-4-8 0 3-1 4-2 4 0-3-1-5-1-8Z"/><path d="M12 13c-3 3-3 6 0 7 3-1 3-4 0-7Z" fill="white"/>',
-    STRENGTH: '<path d="M2 8h3v8H2zm4-3h3v14H6zm4 6h4v2h-4zm5-6h3v14h-3zm4 3h3v8h-3z"/>',
-    ENDURANCE: '<path d="M12 21 3 12C-3 4 8-1 12 6c4-7 15-2 9 6Z"/>',
-    HABIT: '<path d="M4 4h16v18H4z"/><path d="M7 2v5m10-5v5M8 14l3 3 5-6" fill="none" stroke="white" stroke-width="2"/>',
-    POSTURE: '<path d="M6 3h12v3H6zm-2 4h16v15H4z"/><path d="m8 14 3 3 5-6" fill="none" stroke="white" stroke-width="2"/>',
-  };
-  return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${selected ? '#1D61E7' : '#4B5563'}">${paths[goal]}</svg>`)}`;
-}
+const GOAL_ICONS = {
+ WEIGHT_LOSS:require('../../../assets/images/profile/weight.svg'),
+ STRENGTH:require('../../../assets/images/profile/strength.svg'),
+ ENDURANCE:require('../../../assets/images/profile/endurance.svg'),
+ HABIT:require('../../../assets/images/profile/habit.svg'),
+};
 
 const FREQUENCY_OPTIONS: { value: WeeklyWorkoutDays; label: string }[] = [
   { value: 2, label: '2회' },
@@ -154,6 +150,7 @@ function formatDiscomfortSummary(
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  useFonts({'Pretendard-Regular':require('../../../assets/fonts/Pretendard-Regular.otf'),'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf')});
 
   const user = useAuthStore((state) => state.user);
   const profile = useAuthStore((state) => state.profile);
@@ -203,12 +200,13 @@ export default function ProfileScreen() {
   );
 
   const [completedDays, setCompletedDays] = useState<number | null>(null);
-  const [streakDays, setStreakDays] = useState<number | null>(null);
+  const [streakWeeks, setStreakWeeks] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
       void hydrateAppSettings();
+      setStreakWeeks(null);
       void (async () => {
         const token = await tokenStorage.getAccessToken();
         if (!token || !active) return;
@@ -216,10 +214,12 @@ export default function ProfileScreen() {
         const now = new Date();
         await Promise.allSettled([
           loadMyAccount(),
+          getWeeklyGoalProgress(toIsoDateString(getMondayOfWeek(now))).then(progress => {
+            if (active) setStreakWeeks(progress.streakWeeks ?? null);
+          }),
           getReportCalendar(now.getFullYear(), now.getMonth() + 1).then((calendar) => {
             if (!active) return;
             setCompletedDays(calendar.completedDays);
-            setStreakDays(calendar.streakDays);
           }),
         ]);
       })();
@@ -501,7 +501,6 @@ export default function ProfileScreen() {
   };
 
   const renderSaveFooter = (options?: { inlineError?: boolean }) => {
-    const isNextStep = activeField === 'bodySpec' && focusedInput === 'heightCm';
     return (
       <View style={styles.sheetFooter}>
         {!options?.inlineError && saveError ? (
@@ -511,10 +510,6 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           disabled={isSaving}
           onPress={() => {
-            if (isNextStep) {
-              weightInputRef.current?.focus();
-              return;
-            }
             void handleSaveField();
           }}
           style={({ pressed }) => [
@@ -526,7 +521,7 @@ export default function ProfileScreen() {
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.saveButtonText}>
-              {isNextStep ? '다음' : '변경사항 저장'}
+              저장하기
             </Text>
           )}
         </Pressable>
@@ -543,7 +538,7 @@ export default function ProfileScreen() {
         hitSlop={10}
         onPress={closeModal}
         style={({ pressed }) => [styles.sheetCloseButton, pressed && styles.pressed]}>
-        <Text style={styles.sheetCloseText}>✕</Text>
+        <ExpoImage source={require('../../../assets/images/profile/close.svg')} style={{width:24,height:24}}/>
       </Pressable>
     </View>
   );
@@ -588,6 +583,7 @@ export default function ProfileScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 100 },
         ]}
         showsVerticalScrollIndicator={false}>
+        <View style={styles.profileSection}>
         {/* 1. 프로필 아바타 및 닉네임·성별/생년월일 영역 */}
         <View style={styles.profileRow}>
           <View style={styles.avatarCircle}>
@@ -597,7 +593,7 @@ export default function ProfileScreen() {
                 style={styles.avatarImage}
               />
             ) : (
-              <ProfileTabIcon color="#FFFFFF" size={32} />
+              <ExpoImage source={require('../../../assets/images/profile/avatar.svg')} style={{width:60,height:60}}/>
             )}
           </View>
 
@@ -615,7 +611,7 @@ export default function ProfileScreen() {
                   styles.editBadgeButton,
                   pressed && styles.pressed,
                 ]}>
-                <SolidPencilIcon color="#6B7280" size={14} />
+                <ExpoImage source={require('../../../assets/images/profile/edit.svg')} style={{width:22,height:22}}/>
               </Pressable>
             </View>
 
@@ -632,7 +628,7 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* 3. 운동 완료일 · 연속 운동일 요약 카드 */}
+        {/* 3. 운동 완료일 · 연속 달성 주차 요약 카드 */}
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>운동 완료일</Text>
@@ -642,13 +638,14 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>연속 운동일</Text>
+            <Text style={styles.statLabel}>연속 달성 주차</Text>
             <Text style={styles.statValue}>
-              {streakDays !== null ? `${streakDays}일` : '-일'}
+              {streakWeeks !== null ? `${streakWeeks}주` : '-주'}
             </Text>
           </View>
         </View>
 
+        </View>
         {/* 4. 신체 정보 및 운동 설정 리스트 */}
         <View style={styles.sectionDivider} />
 
@@ -669,7 +666,7 @@ export default function ProfileScreen() {
                 <Text style={styles.infoValue} numberOfLines={1} ellipsizeMode="tail">
                   {row.value}
                 </Text>
-                <ChevronRightIcon color="#374151" size={13} />
+                <ExpoImage source={require('../../../assets/images/profile/chevron.svg')} style={{width:24,height:24}}/>
               </View>
             </Pressable>
           ))}
@@ -683,7 +680,7 @@ export default function ProfileScreen() {
           <Switch
             value={pushEnabled}
             onValueChange={(value) => void handleTogglePush(value)}
-            trackColor={{ false: '#E5E7EB', true: '#1D61E7' }}
+            trackColor={{ false: '#E5E7EB', true: '#2060DF' }}
             thumbColor="#FFFFFF"
             ios_backgroundColor="#E5E7EB"
           />
@@ -700,7 +697,7 @@ export default function ProfileScreen() {
             pressed && styles.pressed,
           ]}>
           <Text style={styles.logoutText}>로그아웃</Text>
-          <ChevronRightIcon color="#DC2626" size={13} />
+          <ExpoImage source={require('../../../assets/images/profile/chevron-red.svg')} style={{width:24,height:24}}/>
         </Pressable>
 
         <View style={styles.thinDivider} />
@@ -714,8 +711,9 @@ export default function ProfileScreen() {
             pressed && styles.pressed,
           ]}>
           <Text style={styles.withdrawText}>회원 탈퇴</Text>
-          <ChevronRightIcon color="#6B7280" size={13} />
+          <ExpoImage source={require('../../../assets/images/profile/chevron.svg')} style={{width:24,height:24}}/>
         </Pressable>
+        <View style={styles.thinDivider}/>
       </ScrollView>
 
       {/* 6. 항목 편집 & 회원 탈퇴 바텀시트 모달 */}
@@ -737,7 +735,7 @@ export default function ProfileScreen() {
                 activeField === 'withdrawConfirm'
                   ? styles.withdrawSheetContainer
                   : [styles.fullSheetContainer, { marginTop: insets.top + 12 }],
-                { paddingBottom: Math.max(insets.bottom, 20) + 8 },
+                { paddingBottom: insets.bottom },
               ]}>
               {activeField === 'withdrawConfirm' ? (
                 <View style={styles.sheetHandle} />
@@ -766,7 +764,7 @@ export default function ProfileScreen() {
                         keyboardType="default"
                         maxLength={10}
                         placeholder="닉네임을 입력해주세요"
-                        placeholderTextColor="#9CA3AF"
+                        placeholderTextColor="#959595"
                         style={styles.inputField}
                       />
                       {focusedInput === 'nickname' && draftText.length > 0 ? (
@@ -840,7 +838,7 @@ export default function ProfileScreen() {
                           keyboardType="default"
                           maxLength={10}
                           placeholder="생년월일 (YYYY-MM-DD)"
-                          placeholderTextColor="#9CA3AF"
+                          placeholderTextColor="#959595"
                           style={styles.inputField}
                         />
                         {focusedInput === 'birthDate' && draftText.length > 0 ? (
@@ -884,7 +882,7 @@ export default function ProfileScreen() {
                           keyboardType="number-pad"
                           maxLength={3}
                           placeholder="예: 180"
-                          placeholderTextColor="#9CA3AF"
+                          placeholderTextColor="#959595"
                           style={styles.inputField}
                         />
                         {focusedInput === 'heightCm' && draftHeightText.length > 0 ? (
@@ -918,7 +916,7 @@ export default function ProfileScreen() {
                           keyboardType="number-pad"
                           maxLength={3}
                           placeholder="예: 80"
-                          placeholderTextColor="#9CA3AF"
+                          placeholderTextColor="#959595"
                           style={styles.inputField}
                         />
                         {focusedInput === 'weightCm' && draftWeightText.length > 0 ? (
@@ -943,7 +941,7 @@ export default function ProfileScreen() {
               {activeField === 'goal' && (
                 <View style={styles.sheetBody}>
                   {renderSheetHeader('운동 목표 변경')}
-                  <View style={styles.sheetContent}>
+                  <View style={[styles.sheetContent,styles.optionContent]}>
                     <View style={styles.optionGroup}>
                       {GOAL_OPTIONS.map((item) => {
                         const selected = draftGoal === item.value;
@@ -952,15 +950,13 @@ export default function ProfileScreen() {
                             key={item.value}
                             accessibilityRole="button"
                             onPress={() => setDraftGoal(item.value)}
-                            style={[
+                            style={({pressed})=>[
                               styles.optionCard,
                               selected && styles.optionCardSelected,
+                              pressed && styles.pressed,
                             ]}>
                             <View style={styles.optionRowLeft}>
-                              <Image
-                                source={{ uri: goalIconUri(item.value, selected) }}
-                                style={styles.goalIcon}
-                              />
+                              <ExpoImage source={GOAL_ICONS[item.value as keyof typeof GOAL_ICONS]} tintColor={selected?'#2060DF':'#535353'} style={styles.goalIcon}/>
                               <Text
                                 style={[
                                   styles.optionCardText,
@@ -988,7 +984,7 @@ export default function ProfileScreen() {
               {activeField === 'weeklyWorkoutDays' && (
                 <View style={styles.sheetBody}>
                   {renderSheetHeader('희망 운동 빈도 변경')}
-                  <View style={styles.sheetContent}>
+                  <View style={[styles.sheetContent,styles.optionContent]}>
                     <View style={styles.optionGroup}>
                       {FREQUENCY_OPTIONS.map((item) => {
                         const selected = draftWeeklyDays === item.value;
@@ -997,9 +993,10 @@ export default function ProfileScreen() {
                             key={item.value}
                             accessibilityRole="button"
                             onPress={() => setDraftWeeklyDays(item.value)}
-                            style={[
+                            style={({pressed})=>[
                               styles.optionCard,
                               selected && styles.optionCardSelected,
+                              pressed && styles.pressed,
                             ]}>
                             <Text
                               style={[
@@ -1036,9 +1033,10 @@ export default function ProfileScreen() {
                             key={item.value}
                             accessibilityRole="button"
                             onPress={() => toggleDraftDiscomfort(item.value)}
-                            style={[
+                            style={({pressed})=>[
                               styles.optionCard,
                               selected && styles.optionCardSelected,
+                              pressed && styles.pressed,
                             ]}>
                             <Text
                               style={[
@@ -1127,21 +1125,24 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+    backgroundColor: '#F2F2F2',
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingHorizontal: 16,
+    paddingTop: 0,
     paddingBottom: 120,
   },
+  profileSection:{backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,paddingVertical:16,borderBottomWidth:1,borderBottomColor:'#F2F2F2'},
+  optionContent:{paddingVertical:24},
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   avatarCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#D1D5DB',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1152,8 +1153,8 @@ const styles = StyleSheet.create({
   },
   profileInfo: {
     flex: 1,
-    marginLeft: 16,
-    gap: 4,
+    marginLeft: 8,
+    gap: 0,
   },
   nicknameRow: {
     flexDirection: 'row',
@@ -1161,65 +1162,63 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   nicknameText: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    letterSpacing: -0.4,
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#1F1F1F',
     flexShrink: 1,
+    fontSize: 20, lineHeight: 28, letterSpacing: -0.4, includeFontPadding:false,
   },
   editBadgeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#F3F4F6',
+    width: 36,
+    height: 36,
+    borderRadius: 999,
+    backgroundColor: '#F2F2F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileSubText: {
-    fontSize: 13.5,
-    fontWeight: '400',
-    color: '#6B7280',
-    letterSpacing: -0.2,
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#727272',
+    fontSize: 13, lineHeight: 18, letterSpacing: -0.26, includeFontPadding:false,
   },
   statsRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 22,
+    gap: 8,
+    marginTop: 16,
   },
   statCard: {
     flex: 1,
-    backgroundColor: '#F1F5FF',
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    gap: 10,
+    height:100,justifyContent:'center',
+    backgroundColor: '#F0F5FF',
+    borderRadius: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    gap: 8,
   },
   statLabel: {
-    fontSize: 13.5,
-    fontWeight: '500',
-    color: '#4B5563',
-    letterSpacing: -0.2,
+    fontFamily: 'Pretendard-Regular',
+    color: '#535353',
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   statValue: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#1D61E7',
-    letterSpacing: -0.4,
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#2060DF',
+    fontSize: 24, lineHeight: 32, letterSpacing: -0.48, includeFontPadding:false,
   },
   infoList: {
-    marginTop: 4,
+    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,borderTopWidth:1,borderTopColor:'#F2F2F2',
   },
   infoRow: {
-    height: 54,
+    marginHorizontal:-16,paddingHorizontal:16,
+    borderBottomWidth:1,borderBottomColor:'#F2F2F2',
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   infoLabel: {
-    fontSize: 15.5,
-    fontWeight: '500',
-    color: '#111827',
-    letterSpacing: -0.3,
+    fontFamily: 'Pretendard-Regular',
+    color: '#1F1F1F',
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   infoRight: {
     flexDirection: 'row',
@@ -1229,47 +1228,46 @@ const styles = StyleSheet.create({
     marginLeft: 16,
   },
   infoValue: {
-    fontSize: 15.5,
-    fontWeight: '600',
-    color: '#111827',
-    letterSpacing: -0.2,
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#1F1F1F',
     flexShrink: 1,
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   sectionDivider: {
-    height: 8,
-    backgroundColor: '#F3F4F6',
-    marginHorizontal: -20,
-    marginTop: 18,
-    marginBottom: 8,
+    height: 12,
+    backgroundColor: '#F2F2F2',
+    marginHorizontal: -16,
+    marginTop: 0,
+    marginBottom: 0,
   },
   settingToggleRow: {
-    height: 54,
+    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   thinDivider: {
     height: 1,
-    backgroundColor: '#F3F4F6',
-    marginHorizontal: -20,
+    backgroundColor: '#F2F2F2',
+    marginHorizontal: -16,
   },
   accountRow: {
-    height: 54,
+    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   logoutText: {
-    fontSize: 15.5,
-    fontWeight: '500',
-    color: '#DC2626',
-    letterSpacing: -0.3,
+    fontFamily: 'Pretendard-Regular',
+    color: '#BA0527',
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   withdrawText: {
-    fontSize: 15.5,
-    fontWeight: '500',
-    color: '#6B7280',
-    letterSpacing: -0.3,
+    fontFamily: 'Pretendard-Regular',
+    color: '#1F1F1F',
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   genderRow: {
     flexDirection: 'row',
@@ -1286,13 +1284,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bodySpecLabel: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: '#4B5563',
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#535353',
+    fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding:false,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
   modalDismissArea: {
@@ -1301,16 +1299,16 @@ const styles = StyleSheet.create({
   fullSheetContainer: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 22,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 24,
   },
   withdrawSheetContainer: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 20,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
     paddingTop: 12,
   },
   sheetHandle: {
@@ -1328,36 +1326,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 24,
+    marginBottom: 16,
   },
   sheetTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    letterSpacing: -0.4,
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#1F1F1F',
+    fontSize: 24, lineHeight: 32, letterSpacing: -0.48, includeFontPadding:false,
   },
   sheetCloseButton: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sheetCloseText: {
     fontSize: 20,
-    fontWeight: '400',
-    color: '#4B5563',
+    fontFamily: 'Pretendard-Regular',
+    color: '#535353',
   },
   sheetContent: {
     flex: 1,
   },
   sheetFooter: {
-    paddingTop: 12,
+    marginHorizontal:-16,padding:16,
   },
   inputBox: {
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1.5,
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: '#F2F2F2',
+    borderWidth: 2,
     borderColor: 'transparent',
     paddingHorizontal: 16,
     flexDirection: 'row',
@@ -1365,48 +1362,48 @@ const styles = StyleSheet.create({
   },
   inputBoxFocused: {
     backgroundColor: '#FFFFFF',
-    borderColor: '#374151',
+    borderColor: '#3677F8',
   },
   inputBoxError: {
     backgroundColor: '#FFFFFF',
-    borderColor: '#DC2626',
+    borderColor: '#BA0527',
   },
   inputField: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#111827',
+    fontFamily: 'Pretendard-Regular',
+    color: '#1F1F1F',
     paddingVertical: 0,
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   clearButton: {
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#6B7280',
+    backgroundColor: '#727272',
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 8,
   },
   clearButtonText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#FFFFFF',
   },
   inlineErrorText: {
     marginTop: 8,
     marginLeft: 4,
     fontSize: 13,
-    fontWeight: '500',
-    color: '#DC2626',
+    fontFamily: 'Pretendard-Regular',
+    color: '#BA0527',
   },
   optionGroup: {
-    gap: 12,
+    gap: 8,
   },
   optionCard: {
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1.5,
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: '#F2F2F2',
+    borderWidth: 2,
     borderColor: 'transparent',
     paddingHorizontal: 16,
     flexDirection: 'row',
@@ -1414,8 +1411,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   optionCardSelected: {
-    borderColor: '#1D61E7',
-    backgroundColor: '#EEF4FF',
+    borderColor: '#3677F8',
+    backgroundColor: '#F0F5FF',
   },
   optionRowLeft: {
     flexDirection: 'row',
@@ -1423,63 +1420,63 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   goalIcon: {
-    width: 20,
-    height: 20,
+    width: 24,
+    height: 24,
   },
   optionCardText: {
-    fontSize: 15.5,
-    fontWeight: '500',
-    color: '#111827',
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#1F1F1F',
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   optionCardTextSelected: {
-    fontWeight: '600',
-    color: '#1D61E7',
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#2060DF',
   },
   beginnerBadge: {
-    backgroundColor: '#DBEAFE',
+    backgroundColor: '#DCE9FF',
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
   beginnerBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#1D61E7',
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#2060DF',
+    fontSize: 13, lineHeight: 18, letterSpacing: -0.26, includeFontPadding:false,
   },
   logoutOptionCard: {
     backgroundColor: '#FEF2F2',
   },
   logoutOptionText: {
     fontSize: 15,
-    fontWeight: '600',
-    color: '#DC2626',
+    fontFamily: 'Pretendard-SemiBold',
+    color: '#BA0527',
   },
   withdrawNoticeBox: {
     backgroundColor: '#FEF2F2',
-    borderRadius: 14,
+    borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 14,
     gap: 8,
   },
   withdrawNoticeTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#991B1B',
     marginBottom: 2,
   },
   withdrawNoticeItem: {
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 20,
-    fontWeight: '400',
+    fontFamily: 'Pretendard-Regular',
     color: '#7F1D1D',
     letterSpacing: -0.2,
   },
   withdrawErrorText: {
     marginTop: 12,
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 19,
-    fontWeight: '500',
-    color: '#DC2626',
+    fontFamily: 'Pretendard-Regular',
+    color: '#BA0527',
   },
   withdrawButtonRow: {
     flexDirection: 'row',
@@ -1496,7 +1493,7 @@ const styles = StyleSheet.create({
   },
   withdrawCancelButtonText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#111111',
     letterSpacing: -0.2,
   },
@@ -1504,7 +1501,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#DC2626',
+    backgroundColor: '#BA0527',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1513,14 +1510,14 @@ const styles = StyleSheet.create({
   },
   withdrawConfirmButtonText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },
   saveButton: {
     height: 52,
-    borderRadius: 14,
-    backgroundColor: '#1D61E7',
+    borderRadius: 8,
+    backgroundColor: '#2060DF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1529,16 +1526,15 @@ const styles = StyleSheet.create({
   },
   saveErrorText: {
     marginTop: 12,
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 19,
-    fontWeight: '500',
-    color: '#DC2626',
+    fontFamily: 'Pretendard-Regular',
+    color: '#BA0527',
   },
   saveButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'Pretendard-SemiBold',
     color: '#FFFFFF',
-    letterSpacing: -0.2,
+    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
   },
   pressed: {
     opacity: 0.75,

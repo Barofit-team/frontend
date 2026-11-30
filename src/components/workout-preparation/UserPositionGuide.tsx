@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 /**
  * User Position 가이드 (전체화면 카메라 위 오버레이). 표시 전용입니다.
  *
@@ -93,8 +94,8 @@ export function UserPositionGuide({
     <View style={styles.container} pointerEvents="none" onLayout={onLayout}>
       {isReady ? (
         <Animated.View style={[styles.headlineBlock, { opacity: completeOpacity }]}>
-          <CheckCircle size={36} background={F03Colors.primary} />
-          <Text style={styles.headline} accessibilityRole="header" accessibilityLiveRegion="polite">
+          <Image source={require('../../../assets/images/preparation/recognized-check.svg')} style={{width:54,height:54}} accessible={false}/>
+          <Text style={[styles.headline,styles.completeHeadline]} accessibilityRole="header" accessibilityLiveRegion="polite">
             {USER_POSITION_COMPLETE_HEADLINE}
           </Text>
         </Animated.View>
@@ -150,18 +151,19 @@ const styles = StyleSheet.create({
   dot: { position: 'absolute', backgroundColor: F03Colors.onCamera },
   headlineBlock: {
     alignItems: 'center',
-    gap: 12,
+    gap: 16,
     paddingHorizontal: 24,
     paddingTop: 8,
   },
   headline: {
-    fontSize: 24,
-    lineHeight: 34,
-    fontWeight: '700',
+    fontSize: 32,
+    lineHeight: 42,
+    fontFamily: 'Pretendard-SemiBold',
     color: F03Colors.onCamera,
     textAlign: 'center',
-    letterSpacing: -0.4,
+    letterSpacing: -0.64,
   },
+  completeHeadline:{fontSize:36,lineHeight:45,letterSpacing:0,fontWeight:'700'},
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',

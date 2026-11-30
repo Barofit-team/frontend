@@ -5,26 +5,26 @@
 export const RecordColors = {
   background: '#FFFFFF',
   /** 일일 운동일지 영역 배경 */
-  section: '#F3F6FC',
+  section: '#F2F2F2',
   card: '#FFFFFF',
-  text: '#111827',
-  textSecondary: '#6B7280',
+  text: '#1F1F1F',
+  textSecondary: '#727272',
   /** 기록 없는 지난 날짜 */
-  dayText: '#374151',
+  dayText: '#535353',
   /** 다가올 날짜 */
-  dayTextFuture: '#9CA3AF',
+  dayTextFuture: '#B8B8B8',
   /** 운동을 진행한 날 (연한 파란색) */
-  completed: '#DCE8FF',
-  partial: '#DCE8FF',
-  completedText: '#2563EB',
-  missed: '#F3F4F6',
-  missedText: '#9CA3AF',
-  plannedBorder: '#D1D5DB',
+  completed: '#B9D2FF',
+  partial: '#B9D2FF',
+  completedText: '#1D4BA7',
+  missed: '#F2F2F2',
+  missedText: '#B8B8B8',
+  plannedBorder: '#E5E5E5',
   /** 사용자가 선택한 날짜 (검은색) */
-  selected: '#111827',
+  selected: '#1F1F1F',
   /** 메타 박스 / 보조 배경 */
-  control: '#F4F6F9',
-  accent: '#2563EB',
-  accentSoft: '#EFF5FF',
+  control: '#FAFAFA',
+  accent: '#2060DF',
+  accentSoft: '#F0F5FF',
   white: '#FFFFFF',
 } as const;

@@ -1,3 +1,4 @@
+import { toKstDateString } from '@/services/postureScoreService';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useExerciseScoreHistory } from '@/hooks/useExerciseScoreHistory';
@@ -132,7 +133,10 @@ export function useWorkoutResultReport(sessionId: string | null) {
               Number.isFinite(item.score)
           )
           .sort((a, b) => a.completedAt.localeCompare(b.completedAt))
-          .map((item) => ({ date: item.completedAt.slice(0, 10), score: item.score }))
+          .flatMap((item) => {
+            const date = toKstDateString(item.completedAt);
+            return date ? [{ date, score: item.score }] : [];
+          })
       : undefined;
     const weeklyWorkoutCount =
       typeof recentTrend?.weeklyWorkoutCount === 'number' && Number.isFinite(recentTrend.weeklyWorkoutCount)

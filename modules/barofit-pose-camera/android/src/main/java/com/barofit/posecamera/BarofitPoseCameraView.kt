@@ -84,6 +84,10 @@ class BarofitPoseCameraView(
     container.layout(0, 0, w, h)
   }
 
+  fun setPreviewBlurRadius(value: Float) {
+    container.setPreviewBlurRadius(value)
+  }
+
   fun setActive(value: Boolean) {
     if (isActiveProp == value) return
     isActiveProp = value

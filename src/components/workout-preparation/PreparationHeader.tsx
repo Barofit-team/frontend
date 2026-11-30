@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
@@ -83,7 +84,7 @@ function F03Header({ onPressBack, onPressClose, onCamera = false, stepNav }: Pre
           hitSlop={8}
           onPress={onPressBack}
           style={({ pressed }) => [circle, pressed && styles.pressed]}>
-          <BackArrowIcon size={16} color={F03Colors.text} />
+          <Image source={require('../../../assets/images/preparation/forward.svg')} tintColor={onCamera?'#1F1F1F':undefined} style={{width:24,height:24,transform:[{scaleX:-1}]}}/>
         </Pressable>
       ) : (
         <View style={styles.f03Spacer} />
@@ -97,7 +98,7 @@ function F03Header({ onPressBack, onPressClose, onCamera = false, stepNav }: Pre
         hitSlop={8}
         onPress={onPressClose}
         style={({ pressed }) => [circle, pressed && styles.pressed]}>
-        <CloseIcon size={12} color={F03Colors.text} />
+        <Image source={require('../../../assets/images/preparation/close.svg')} tintColor={onCamera?'#1F1F1F':undefined} style={{width:24,height:24}}/>
       </Pressable>
     </View>
   );
@@ -184,17 +185,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.sm,
+    paddingTop: 16,
+    paddingBottom: 16,
   },
   f03Button: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  f03Spacer: { width: 40, height: 40 },
+  f03Spacer: { width: 44, height: 44 },
   disabled: { opacity: 0.28 },
   pressed: { opacity: 0.6 },
 });

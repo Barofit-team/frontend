@@ -23,7 +23,10 @@ export interface TodayRoutineSession {
   assessmentStatus?: AssessmentStatus;
 }
 
+type RoutineMetricsSnapshot = { durationMinutes: number; calories: number | null };
+
 interface TodayRoutineState {
+  entryMetrics: RoutineMetricsSnapshot | null;
   routineTitle: string;
   tags: string[];
   interExerciseRestSeconds: number;
@@ -32,7 +35,7 @@ interface TodayRoutineState {
   planDate: string | null;
   selectionOrigin: 'assigned' | 'recommended' | 'selected';
 
-  setPlan: (routine: BackendRoutineDetail | null, date: string, origin?: 'assigned' | 'recommended' | 'selected') => void;
+  setPlan: (routine: BackendRoutineDetail | null, date: string, origin?: 'assigned' | 'recommended' | 'selected', metrics?: RoutineMetricsSnapshot | null) => void;
   setRoutineTitle: (title: string) => void;
   prepareRoutine: (options?: {
     title?: string;
@@ -59,10 +62,12 @@ export const useTodayRoutineStore = create<TodayRoutineState>((set, get) => ({
   routineSnapshot: null,
   planDate: null,
   selectionOrigin: 'assigned',
+  entryMetrics: null,
 
-  setPlan: (routine, date, origin = 'assigned') =>
+  setPlan: (routine, date, origin = 'assigned', metrics = null) =>
     set({
       selectionOrigin: origin,
+      entryMetrics: routine ? metrics : null,
       interExerciseRestSeconds: routine?.interExerciseRestSeconds ?? 60,
       routineSnapshot: routine,
       planDate: date,
@@ -187,6 +192,7 @@ export const useTodayRoutineStore = create<TodayRoutineState>((set, get) => ({
       routineTitle: '오늘 배정된 운동이 없어요',
       sessions: [],
       routineSnapshot: null,
+      entryMetrics: null,
       planDate: null,
     }),
 }));
