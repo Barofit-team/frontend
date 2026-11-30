@@ -126,8 +126,14 @@ assert.equal(poseBodyView('mountain-climber'), 'side', 'AI 문서: 마운틴 클
 // 05: AI 문서(FIVE_EXERCISE_RUNTIME) 점프 스쿼트·리버스 크런치·싯업 "측면·사선", 버피 "전신 측면. 정면 미지원"
 for (const id of ['jump-squat', 'reverse-crunch', 'burpee', 'sit-up']) assert.equal(poseBodyView(id), 'side', `AI 문서: ${id} 측면`);
 assert.equal(poseBodyView('flutter-kick'), 'side', 'AI 문서: 플러터킥 양측 관절이 보이는 측면·사선');
-for (const id of ['push-up', 'side-plank', 'unknown', 'toString',
-  'split-squat', 'bulgarian-split-squat', 'standing-calf-raise', 'side-lying-leg-raise', 'dead-bug']) {
-  assert.equal(poseBodyView(id), null, `근거 없는 종목은 미확정: ${id}`);
-}
-console.log('PASS: 3-2~3-4c body view (squat/plank/leg-raise/pike/incline/bird-dog/superman/lunge/glute-bridge/mountain-climber side, jumping-jack front, others undecided)');
+// 이슈 #96 D7: 제품 안내 방향 23종 확정(정면 3·측면 20). 기존 16종 값은 위에서 그대로 확인
+const FRONT = ['jumping-jack', 'side-plank', 'side-lying-leg-raise'];
+for (const id of FRONT) assert.equal(poseBodyView(id), 'front', `#96 정면: ${id}`);
+for (const id of ['push-up', 'split-squat', 'bulgarian-split-squat', 'standing-calf-raise', 'dead-bug']) assert.equal(poseBodyView(id), 'side', `#96 측면: ${id}`);
+const supported = Object.keys(m.exports.POSE_EXERCISE_IDS);
+assert.equal(supported.length, 23);
+for (const id of supported) assert.notEqual(poseBodyView(id), null, `AI 지원 종목은 방향 누락 없음: ${id}`);
+assert.deepEqual(supported.filter((id) => poseBodyView(id) === 'front').sort(), [...FRONT].sort(), '정면 3종');
+assert.equal(supported.filter((id) => poseBodyView(id) === 'side').length, 20, '측면 20종');
+for (const id of ['unknown', 'toString', '', 'forward-lunge']) assert.equal(poseBodyView(id), null, `미지원·알 수 없는 ID는 null: ${id}`);
+console.log('PASS: #96 body view 23 supported (front 3: jumping-jack/side-plank/side-lying-leg-raise, side 20), unsupported null');

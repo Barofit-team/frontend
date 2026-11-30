@@ -146,8 +146,11 @@ interface TtsState {
   awaitReply: (eventType: string, limits: { replyMs: number; maxMs: number }, next: () => void) => void;
   /** onDone: 끝까지 재생(또는 폴백 Speech 종료·오류)됐을 때 1회. 중단되면 호출하지 않는다 */
   playAudio: (source: AudioSource, text?: string, type?: string, onDone?: () => void) => Promise<void>;
-  /** onDone: 이 발화가 끝까지 재생(또는 오류)됐을 때만 호출. stop·다른 발화로 중단되면 호출하지 않는다 */
-  playSpeech: (text: string, type?: string, onDone?: () => void) => void;
+  /**
+   * onDone: 이 발화가 끝까지 재생(또는 오류)됐을 때만 호출. stop·다른 발화로 중단되면 호출하지 않는다.
+   * completed: 끝까지 재생됐으면 true, 오류로 끝났으면 false(정상 안내 여부를 기록할 때만 쓴다)
+   */
+  playSpeech: (text: string, type?: string, onDone?: (completed: boolean) => void) => void;
   stop: () => void;
 }
 
@@ -433,21 +436,21 @@ export const useTtsStore = create<TtsState>((set, get) => ({
     void ensureAudioMode();
     // onDone은 이 발화가 현재 재생일 때 한 번만(완료 또는 오류). 오류여도 다음 안내는 이어간다(운동을 막지 않음)
     let settled = false;
-    const finish = () => {
+    const finish = (completed: boolean) => {
       if (settled || speechGeneration !== generation) return;
       settled = true;
       set({ isPlaying: false, currentText: '' });
-      onDone?.();
+      onDone?.(completed);
     };
     const speakNow = () => {
       if (speechGeneration !== generation) return;
       const fail = (err: unknown) => {
         devWarn('TTS', `Speech error (${type}) → 로컬 음성 실패, 운동은 계속`, err);
-        finish();
+        finish(false);
       };
       try {
         Speech.speak(text, { language: 'ko-KR',
-          onDone: finish,
+          onDone: () => finish(true),
           onStopped: () => { if (speechGeneration === generation) set({ isPlaying: false, currentText: '' }); },
           onError: fail,
         });

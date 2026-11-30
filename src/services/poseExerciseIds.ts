@@ -126,6 +126,10 @@ export function readinessAvailability(
  *  - 점프 스쿼트·리버스 크런치·싯업(측면): AI팀 기술 문서(FIVE_EXERCISE_RUNTIME "측면·사선"). 수퍼맨과 같이 측면으로 둔다
  *  - 버피(측면): AI팀 기술 문서(FIVE_EXERCISE_RUNTIME "전신 측면. 정면 미지원")
  *  - 플러터킥(측면): AI팀 기술 문서(FIVE_EXERCISE_RUNTIME "양쪽 골반·발목·어깨가 보이는 측면·사선"). 양측 관절 요구는 readiness가 판정
+ *  - 이슈 #96 제품 안내 방향(AI 4a57587 조사 + 사용자 결정, 정면 3·측면 20):
+ *    푸시업(측면, 몸 가로 비율 게이트), 사이드 플랭크(정면, docs/SIDE_PLANK "몸 앞면이 보이는 구도"),
+ *    옆으로 누워 다리 들기(정면, 몸 앞면 기준 다리 벌림), 스플릿·불가리안 스플릿 스쿼트(측면, 측면 검증 영상),
+ *    스탠딩 카프 레이즈·데드버그(측면). 이 3종(정면 1·측면 2)은 AI 담당자 공식 확인·실기기 검증 전 제품 결정값이다
  */
 export type BodyView = 'front' | 'side';
 const BODY_VIEWS: Readonly<Record<string, BodyView>> = {
@@ -145,6 +149,13 @@ const BODY_VIEWS: Readonly<Record<string, BodyView>> = {
   'burpee': 'side',
   'sit-up': 'side',
   'flutter-kick': 'side',
+  'push-up': 'side',
+  'side-plank': 'front',
+  'side-lying-leg-raise': 'front',
+  'split-squat': 'side',
+  'bulgarian-split-squat': 'side',
+  'standing-calf-raise': 'side',
+  'dead-bug': 'side',
 };
 
 export function poseBodyView(routineExerciseId: string): BodyView | null {

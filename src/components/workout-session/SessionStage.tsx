@@ -3,6 +3,7 @@
  * 실제 운동 화면(app/workout-session.tsx)과 개발용 미리보기(DevSessionPreview)가 함께 사용합니다.
  * 타이머·단계 전환·판정·저장은 하지 않으며, 부모가 넘겨준 상태를 그리기만 합니다.
  */
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +15,13 @@ import { RESUME_COUNTDOWN_SECONDS } from './sessionConfig';
 import { SessionColors } from './sessionPalette';
 import type { ActivePhase } from './sessionFlow';
 import { StopConfirmSheet } from './StopConfirmSheet';
+import type { BodyView } from '@/services/poseExerciseIds';
+
+/**
+ * 준비시간 상단 HUD 촬영 방향 표시 구간(남은 초, 양 끝 포함). 준비 종료 직전 4~2초에 1회 보여주고 마지막 1초는 타이머.
+ * 준비시간이 2~3초면 남은 구간만, 0~1초면 타이머만 보인다
+ */
+export const DIRECTION_SHOW_SECONDS = { from: 4, to: 2 } as const;
 
 /** 휴식 단계 시작 후 '세트 N 완료!'를 보여주는 시간(표시 전용, 휴식 타이머와 무관) */
 export const SET_COMPLETE_DISPLAY_SECONDS = 3;
@@ -62,11 +70,24 @@ type SessionStageProps = {
   guide?: string | null;
   /** 09: 세트 최초 신체 인식 대기 안내(Controller 사유별). 값이 있는 동안 운동 타이머는 부모가 멈춘다 */
   recognitionGuide?: string | null;
+  /** 이슈 #96: 이번 종목 촬영 방향. 준비 카운트다운 종료 직전(DIRECTION_SHOW_SECONDS)에 1회 표시. null이면 타이머만 */
+  direction?: BodyView | null;
 };
 
 export function SessionStage(props: SessionStageProps) {
   const { phase: current, pause, remainingSeconds, phaseSeconds } = props;
   const insets = useSafeAreaInsets();
+  // 준비 단계당 1회: 남은 시간이 표시 구간이면 방향, 아니면 타이머(실제 PhaseTimer와 무관한 표시 전환).
+  // 표시를 시작한 뒤 일시정지되면 그 준비 단계에서는 다시 보여주지 않는다(복귀 시 반복 없음)
+  const directionEligible = current.kind === 'countdown' && Boolean(props.direction);
+  const inDirectionWindow = remainingSeconds <= DIRECTION_SHOW_SECONDS.from && remainingSeconds >= DIRECTION_SHOW_SECONDS.to;
+  const directionShownPhase = useRef<number | null>(null);
+  const directionClosedPhase = useRef<number | null>(null);
+  const showDirection = directionEligible && pause === 'none' && inDirectionWindow && directionClosedPhase.current !== current.id;
+  useEffect(() => {
+    if (showDirection) directionShownPhase.current = current.id;
+    else if (pause !== 'none' && directionShownPhase.current === current.id) directionClosedPhase.current = current.id;
+  }, [showDirection, pause, current.id]);
   const caption = (text: string | null | undefined, style: 'guide' | 'headline') => text ? (
     <Text
       style={style === 'guide' ? [styles.guide, { bottom: insets.bottom + 92 }] : styles.headline}
@@ -131,7 +152,8 @@ export function SessionStage(props: SessionStageProps) {
       const nextExercise = current.set === 1 && current.exerciseIndex > 0;
       return (
         <>
-          <SessionHud content={{ kind: 'title-timer', title: nextExercise ? '휴식' : '준비', seconds: remainingSeconds }} />
+          <SessionHud content={{ kind: 'title-timer', title: nextExercise ? '휴식' : '준비', seconds: remainingSeconds,
+            direction: props.direction ?? null, showDirection }} />
           {caption(props.guide, 'guide')}
           {pill(nextExercise ? `다음 운동 · 세트 ${current.set} 준비` : `세트 ${current.set} 준비`)}
         </>

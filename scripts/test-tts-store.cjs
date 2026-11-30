@@ -236,6 +236,19 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(doneCount, 2, '오류로 끝나도 1회만');
   });
 
+  await check('B7b 이슈 #96: onDone(completed) — 끝까지 재생 true, 오류 false(정상 안내 기록 구분)', async () => {
+    reset();
+    const results = [];
+    store().playSpeech('측면 운동입니다.', 'EXERCISE_INTRO', (completed) => { results.push(completed); });
+    await tick();
+    spoken.at(-1).options.onDone();
+    store().playSpeech('정면 운동입니다.', 'EXERCISE_INTRO', (completed) => { results.push(completed); });
+    await tick();
+    spoken.at(-1).options.onError(new Error('tts failed'));
+    spoken.at(-1).options.onDone();
+    assert.deepEqual(results, [true, false]);
+  });
+
   await check('B8 중단된 재생의 onDone 미실행(playAudio로 교체)', async () => {
     reset();
     let doneCount = 0;

@@ -126,6 +126,8 @@ const realSources = new Set([
   'components/workout-session/PhaseTimer', 'components/workout-session/useCountdown',
   'components/workout-session/sessionFlow', 'components/workout-session/sessionConfig',
   'components/workout-session/sessionProgress',
+  // 이슈 #96: 준비 안내 음성 선정 규칙
+  'components/workout-session/sessionAnnouncement',
   'services/offlineWorkout', 'services/workoutSessionService', 'services/posePipeline',
   'services/poseCoaching', 'services/poseExerciseIds', 'stores/useWorkoutDraftStore',
   // 08-2: KST 날짜 경계·이어하기 위치

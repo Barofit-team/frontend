@@ -134,6 +134,8 @@ const realSources = new Set([
   'components/workout-session/PhaseTimer', 'components/workout-session/useCountdown',
   'components/workout-session/sessionFlow', 'components/workout-session/sessionConfig',
   'components/workout-session/sessionProgress',
+  // 이슈 #96: 준비 안내 음성 선정 규칙
+  'components/workout-session/sessionAnnouncement',
   'services/offlineWorkout', 'services/workoutSessionService', 'services/posePipeline',
   'services/poseCoaching', 'services/poseExerciseIds', 'stores/useWorkoutDraftStore',
   // 08-2: KST 날짜 경계·이어하기 위치
@@ -1692,11 +1694,11 @@ describe('3-3b — 실험 분석기 5종 실제 분석기 연동', () => {
   /** 1초 주기: 0.4초 시작 자세 → 0.4초 동작 → 0.2초 복귀. AI는 복귀 시점(0.8·1.8·2.8초)에 1회 완료 */
   const cycle = (id) => (t) => { const p = t % 1000; return cycleLandmarks(id, p >= 400 && p < 800); };
   const CASES = [
-    { routineId: 'split-squat', poseId: 'split_squat', cls: 'SplitSquatAnalyzer', view: null },
-    { routineId: 'bulgarian-split-squat', poseId: 'bulgarian_split_squat', cls: 'BulgarianSplitSquatAnalyzer', view: null },
+    { routineId: 'split-squat', poseId: 'split_squat', cls: 'SplitSquatAnalyzer', view: 'side' },
+    { routineId: 'bulgarian-split-squat', poseId: 'bulgarian_split_squat', cls: 'BulgarianSplitSquatAnalyzer', view: 'side' },
     { routineId: 'incline-push-up', poseId: 'incline_pushup', cls: 'InclinePushupAnalyzer', view: 'side' },
-    { routineId: 'standing-calf-raise', poseId: 'standing_calf_raise', cls: 'StandingCalfRaiseAnalyzer', view: null },
-    { routineId: 'side-lying-leg-raise', poseId: 'side_lying_leg_raise', cls: 'SideLegRaiseAnalyzer', view: null },
+    { routineId: 'standing-calf-raise', poseId: 'standing_calf_raise', cls: 'StandingCalfRaiseAnalyzer', view: 'side' },
+    { routineId: 'side-lying-leg-raise', poseId: 'side_lying_leg_raise', cls: 'SideLegRaiseAnalyzer', view: 'front' },
   ].map((c) => ({ ...c, mode: 'either', make: cycle(c.poseId), mid: 1600, end: 3000, width: 800, height: 800 }));
 
   beforeEach(resetRealReps);
@@ -1790,7 +1792,7 @@ describe('3-3c — 버드독·데드버그 실제 분석기 연동', () => {
   });
 
   test('dead-bug(experimental): 왼쪽·오른쪽 교대 동작을 AI가 쪽과 무관하게 1회씩 합산, FE는 count 그대로 사용', async () => {
-    await verifyRealRepsExercise({ routineId: 'dead-bug', poseId: 'dead_bug', cls: 'DeadBugAnalyzer', mode: 'both', view: null,
+    await verifyRealRepsExercise({ routineId: 'dead-bug', poseId: 'dead_bug', cls: 'DeadBugAnalyzer', mode: 'both', view: 'side',
       make: deadBug, mid: 1600, end: 3000, width: 800, height: 800 });
     const payload = (await lastPose()).payload;
     assert.deepEqual(payload.summary.details.repetitions.map((r) => r.metrics.side), ['left', 'right', 'left'], '좌·우·좌 각 1회');
@@ -2278,7 +2280,7 @@ describe('3-4d — 사이드 플랭크 (DURATION)', () => {
     }
   });
 
-  test('P2. supported 상태 계약: DURATION snapshot만 분석기·readiness 연결, REPS·누락·잘못된 값은 conflict, 촬영 방향 미확정', () => {
+  test('P2. supported 상태 계약: DURATION snapshot만 분석기·readiness 연결, REPS·누락·잘못된 값은 conflict, 촬영 방향 정면(#96)', () => {
     assert.deepEqual(poseSupport('side-plank'), { status: 'supported', poseId: 'side_plank' });
     assert.ok(createExerciseAnalyzer('side-plank', 'DURATION') instanceof poseModule.SidePlankAnalyzer, 'DURATION → SidePlankAnalyzer');
     for (const type of ['REPS', undefined, null, 'TIME', 'duration']) {
@@ -2291,7 +2293,7 @@ describe('3-4d — 사이드 플랭크 (DURATION)', () => {
       assert.deepEqual(readinessAvailability('side-plank', hasProfile, type), { availability: 'contract_conflict', poseId: 'side_plank' }, `readiness ${String(type)}`);
     }
     assert.deepEqual(readinessAvailability('side-plank', () => false, 'DURATION'), { availability: 'profile_unsupported', poseId: null }, '프로필이 없으면 다른 운동 프로필로 대체하지 않음');
-    assert.equal(poseBodyView('side-plank'), null, '촬영 방향 미확정(AI 문서 근거 부족)');
+    assert.equal(poseBodyView('side-plank'), 'front', '이슈 #96 D7: 몸 앞면이 카메라를 향하는 정면(docs/SIDE_PLANK)');
   });
 
   test('D6. 자동 일시정지·복귀(실제 Controller): holdSeconds 보존·이어서 누적, 이탈·복귀 중 증가 없음, 자세 경고는 새 프레임에서만(이전 HIP_DROP 재사용 없음)', async () => {
@@ -3218,7 +3220,8 @@ describe('8단계 TTS — 화면 흐름', () => {
     await cameraReady();
     return root;
   }
-  async function done(entry) { await act(async () => { entry.onDone(); }); await settle(); }
+  /** 발화가 끝까지 재생됨(playSpeech onDone(completed=true)) */
+  async function done(entry) { await act(async () => { entry.onDone(true); }); await settle(); }
   async function measure(value) { testMeasure.value = value; await pushOneFrame(); await settle(); }
   async function until(predicate, limit = 400) { for (let i = 0; i < limit && !predicate(); i += 1) await advance(250); assert.ok(predicate(), 'HARNESS: 기대 단계에 도달하지 못했습니다'); }
   const at = (kind, exerciseIndex, set) => () => ui.stage.phase.kind === kind && ui.stage.phase.exerciseIndex === exerciseIndex && (set === undefined || ui.stage.phase.set === set);
@@ -3234,10 +3237,10 @@ describe('8단계 TTS — 화면 흐름', () => {
   }
 
   describe('8-2 GGZJ-210 핵심 팁', () => {
-    test('T210-1. 첫 종목: 이름 안내 → (onDone) 핵심 팁 요청, 서버 미연결이면 introTtsText 로컬 1회', async () => {
+    test('T210-1. 첫 종목: 이름(+#96 방향) 안내 → (onDone) 핵심 팁 요청, 서버 미연결이면 introTtsText 로컬 1회', async () => {
       const root = await mountReady(tipRoutine());
       const intro = speeches('EXERCISE_INTRO');
-      assert.deepEqual(intro.map((e) => e.text), ['첫 운동은 squat입니다.']);
+      assert.deepEqual(intro.map((e) => e.text), ['첫 운동은 squat입니다. 측면 운동입니다.'], '팁에 이름이 없어 이름·방향 묶음');
       assert.equal(ttsLog[ttsLog.indexOf(intro[0]) - 1].op, 'stop', '안내 전 이전 음성 정리');
       assert.equal(sends('EXERCISE_START').length, 0, '이름 안내가 끝나기 전에는 팁 요청 안 함');
       await done(intro[0]);
@@ -3278,19 +3281,21 @@ describe('8단계 TTS — 화면 흐름', () => {
       await done(speeches('EXERCISE_INTRO')[0]);
       await toInterExerciseRest();
       const intros = speeches('EXERCISE_INTRO');
-      assert.deepEqual(intros.map((e) => e.text), ['첫 운동은 squat입니다.', `${REST_TEXT} 다음 운동은 plank입니다.`]);
+      assert.deepEqual(intros.map((e) => e.text), ['첫 운동은 squat입니다. 측면 운동입니다.', `${REST_TEXT} 다음 운동은 plank입니다.`],
+        '#96: 같은 측면 구간에서 정상 완료한 방향은 다음 종목에서 반복하지 않음');
       await done(intros[1]);
       assert.deepEqual(sends('EXERCISE_START').map((e) => e.event.exerciseId), ['squat', 'plank']);
       assert.deepEqual(speeches('EXERCISE_START').map((e) => e.text), [SQUAT_TIP, PLANK_TIP]);
       await unmount(root);
     });
 
-    test('T210-5. 남은 준비시간 부족: 이름보다 팁 우선, 팁도 시간 안에 못 읽으면 로컬 팁 생략(타이머 그대로)', async () => {
+    test('T210-5. (#96 D1) 준비시간 안에 못 읽는 팁은 예약 제외 → 팁 요청 없이 이름·방향 묶음(타이머 그대로)', async () => {
       const longTip = '무릎이 발끝과 같은 방향을 향하도록 유지하고 엉덩이를 뒤로 빼면서 허벅지가 바닥과 평행해질 때까지 천천히 앉았다가 일어나세요.';
       const root = await mountReady(tipRoutine({ squatTip: longTip }));
-      assert.equal(speeches('EXERCISE_INTRO').length, 0, '팁만으로도 10초를 넘으면 이름 안내 생략');
-      assert.equal(sends('EXERCISE_START').length, 1, '서버 요청은 보냄(서버 음성은 운동 시작 시 정리)');
-      assert.equal(speeches('EXERCISE_START').length, 0, '로컬 팁은 남은 시간 안에 못 읽으므로 생략');
+      assert.deepEqual(speeches('EXERCISE_INTRO').map((e) => e.text), ['첫 운동은 squat입니다. 측면 운동입니다.']);
+      await done(speeches('EXERCISE_INTRO')[0]);
+      assert.equal(sends('EXERCISE_START').length, 0, '못 읽는 팁은 서버에도 요청하지 않음');
+      assert.equal(speeches('EXERCISE_START').length, 0, '로컬 팁도 없음');
       assert.equal(ui.hud.seconds, START_COUNTDOWN_SECONDS, '카운트다운 연장·변경 없음');
       await unmount(root);
     });
@@ -3578,6 +3583,7 @@ describe('8단계 TTS — 화면 흐름', () => {
 
     test('T214-1. 종목 간 휴식 진입 시 1회: 휴식 안내 → 다음 종목 이름(한 발화) → onDone 후 팁, 일시정지·재개로 effect가 다시 돌아도 중복 없음', async () => {
       const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]); // #96: 첫 종목 이름·방향 정상 완료(다음 종목 방향 재시도 없음)
       await toInterExerciseRest();
       assert.equal(restSpeeches().length, 1);
       assert.equal(restSpeeches()[0].text, `${REST_TEXT} 다음 운동은 plank입니다.`, '휴식 안내와 이름을 한 발화로 순서대로');
@@ -3618,6 +3624,7 @@ describe('8단계 TTS — 화면 흐름', () => {
 
     test('T214-4. 종목 간 휴식이 짧으면 핵심 팁 > 다음 종목 이름 > 휴식 안내 순으로 남김(휴식시간 설정 그대로)', async () => {
       const root = await mountReady(tipRoutine({ interRest: 6 }));
+      await done(speeches('EXERCISE_INTRO')[0]); // #96: 첫 종목 이름·방향 정상 완료(다음 종목 방향 재시도 없음)
       await toInterExerciseRest();
       assert.equal(ui.hud.seconds <= 6, true, 'interExerciseRestSeconds 그대로');
       const intros = speeches('EXERCISE_INTRO');
@@ -3651,12 +3658,235 @@ describe('8단계 TTS — 화면 흐름', () => {
       await unmount(root);
     });
   });
+  describe('이슈 #96 촬영 방향 안내', () => {
+    const directionOnly = () => speeches('EXERCISE_DIRECTION');
+    /**
+     * 11-B-7-4: 현재 준비 단계가 끝날 때까지 250ms마다 HUD를 기록한다(연속 중복 제거).
+     * 방향을 보여 준 남은 초와, 표시와 무관하게 HUD 초가 실제 타이머와 같은지 함께 확인한다
+     */
+    async function traceCountdown(exerciseIndex, set) {
+      const seen = [];
+      const record = () => {
+        assert.equal(ui.hud.seconds, ui.stage.remainingSeconds, '방향 표시 중에도 HUD 초 = 실제 타이머');
+        const key = `${ui.hud.seconds}:${ui.hud.showDirection ? 'D' : 'T'}`;
+        if (seen.at(-1) !== key) seen.push(key);
+      };
+      const inPhase = at('countdown', exerciseIndex, set);
+      if (inPhase() && ui.stage.pause === 'none') record();
+      while (!at('exercising', exerciseIndex, set)()) {
+        await advance(250);
+        if (inPhase() && ui.stage.pause === 'none') record();
+      }
+      return { seen, direction: seen.filter((k) => k.endsWith('D')).map((k) => Number(k.split(':')[0])) };
+    }
+    async function finishSquatSets() {
+      testMeasure.summary = { count: 3 };
+      await until(at('exercising', 0, 1));
+      await measure({ count: 3 });
+      await until(at('exercising', 0, 2));
+      await measure({ count: 3 });
+      testMeasure.value = null; testMeasure.summary = null;
+    }
+
+    test('D96-1. 준비 HUD: 종료 직전 남은 4~2초에 방향 1회, 마지막 1초·그 전은 타이머, 실제 타이머 불변, 같은 종목 다음 세트도 1회(D5)', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      assert.deepEqual([ui.hud.kind, ui.hud.direction, ui.hud.showDirection], ['title-timer', 'side', false], '준비 진입은 타이머');
+      const first = await traceCountdown(0, 1);
+      assert.deepEqual(first.direction, [4, 3, 2]);
+      assert.equal(first.seen.at(-1), '1:T', '마지막 1초는 타이머');
+      assert.ok(first.seen.slice(0, first.seen.indexOf('4:D')).every((k) => k.endsWith('T')), '4초 전까지 타이머만');
+      assert.equal(ui.hud.direction, undefined, '운동 중 방향 표시 없음');
+      testMeasure.summary = { count: 3 };
+      await measure({ count: 3 });
+      testMeasure.value = null; testMeasure.summary = null;
+      await until(at('countdown', 0, 2));
+      assert.deepEqual((await traceCountdown(0, 2)).direction, [4, 3, 2], '같은 종목 다음 세트 준비도 1회');
+      assert.equal(speeches('EXERCISE_INTRO').length, 1, '같은 종목 다음 세트: 이름·팁·방향 음성 반복 없음');
+      assert.equal(directionOnly().length, 0);
+      await unmount(root);
+    });
+
+    test('D96-1b. 방향 표시 중 일시정지 → 복귀 후 같은 준비 단계에서 다시 표시하지 않음(남은 시간은 타이머)', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      await until(() => ui.hud.showDirection === true && ui.hud.seconds === 3);
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      assert.equal(ui.stage.pause, 'paused');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      assert.equal(ui.stage.pause, 'none');
+      const after = await traceCountdown(0, 1);
+      assert.deepEqual(after.direction, [], '이미 표시한 방향은 반복 없음');
+      assert.ok(after.seen.length > 0, 'HARNESS: 복귀 후 준비 단계 기록');
+      await unmount(root);
+    });
+
+    test('D96-1c. 표시 전에 일시정지 → 복귀 후 표시 구간에서 1회 표시', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      await until(() => ui.hud.seconds === 7);
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      assert.deepEqual((await traceCountdown(0, 1)).direction, [4, 3, 2]);
+      await unmount(root);
+    });
+
+    for (const [interRest, expected] of [[3, [3, 2]], [2, [2]], [1, []], [0, []]]) {
+      test(`D96-1d. 종목 간 준비 ${interRest}초: 방향 표시 ${JSON.stringify(expected)}초, 마지막 1초는 타이머`, async () => {
+        const root = await mountReady(tipRoutine({ interRest }));
+        await done(speeches('EXERCISE_INTRO')[0]);
+        await finishSquatSets();
+        const trace = await traceCountdown(1, 1);
+        assert.deepEqual(trace.direction, expected);
+        if (trace.seen.length) assert.ok(!trace.seen.includes('1:D') && !trace.seen.includes('0:D'), '0~1초는 타이머');
+        await unmount(root);
+      });
+    }
+
+    test('D96-2. (D4) 첫 종목 방향 음성이 운동 시작으로 중단 → 같은 측면 다음 종목 첫 준비에서 재시도', async () => {
+      const root = await mountReady(tipRoutine());
+      assert.equal(speeches('EXERCISE_INTRO')[0].text, '첫 운동은 squat입니다. 측면 운동입니다.');
+      await toInterExerciseRest();
+      assert.equal(speeches('EXERCISE_INTRO').at(-1).text, `${REST_TEXT} 다음 운동은 plank입니다. 측면 운동입니다.`);
+      await unmount(root);
+    });
+
+    test('D96-3. (D4) 방향 음성 오류(onDone false)는 성공으로 기록하지 않음 → 다음 종목 재시도', async () => {
+      const root = await mountReady(tipRoutine());
+      await act(async () => { speeches('EXERCISE_INTRO')[0].onDone(false); }); await settle();
+      assert.equal(sends('EXERCISE_START').length, 1, '오류여도 다음 안내(팁)는 이어감(기존 정책)');
+      await toInterExerciseRest();
+      assert.ok(speeches('EXERCISE_INTRO').at(-1).text.endsWith('측면 운동입니다.'));
+      await unmount(root);
+    });
+
+    test('D96-4. (D6) 준비시간 중 일시정지 후 복귀: 새 방향 음성 없음, HUD 방향 표시는 유지', async () => {
+      const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]);
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      assert.equal(ui.stage.pause, 'paused');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      await advance(1000);
+      assert.equal(ui.stage.pause, 'none');
+      assert.equal(ui.hud.direction, 'side');
+      assert.equal(speeches('EXERCISE_INTRO').length, 1);
+      assert.equal(directionOnly().length, 0, '일시정지 복귀는 재안내 없음');
+      await unmount(root);
+    });
+
+    test('D96-5. (D6) 홈에서 이어하기: 운동 중 복원은 방향 음성 없이 진행 → 복원 후 첫 준비시간에 방향만 1회(이름·팁 생략 유지)', async () => {
+      let root = await startWith(SQUAT_60());
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onPressStop(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onConfirmStop(); }); await settle();
+      assert.ok(useWorkoutDraftStore.getState().draft, 'HARNESS: 임시저장 없음');
+      await unmount(root);
+      ttsLog.length = 0;
+      root = await mount({ resume: '1' });
+      await cameraReady();
+      await resumeLikeUser();
+      assert.equal(ui.stage.phase.kind, 'exercising');
+      assert.equal(directionOnly().length, 0, '운동 중에는 준비 음성 없음');
+      testMeasure.summary = { count: 12 };
+      await measure({ count: 12 });
+      testMeasure.value = null; testMeasure.summary = null;
+      await until(at('countdown', 0, 2));
+      assert.deepEqual(directionOnly().map((e) => e.text), ['측면 운동입니다.']);
+      assert.equal(speeches('EXERCISE_INTRO').length, 0, '이어하기 이름·팁 생략(기존 정책)');
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      await advance(1000);
+      assert.equal(directionOnly().length, 1, '이후 일시정지 복귀에서는 반복 없음');
+      await unmount(root);
+    });
+  });
+  describe('이슈 #96 회귀 경계(11-B-7-1)', () => {
+    const directionOnly = () => speeches('EXERCISE_DIRECTION');
+    test('R96-1. (D3·이름 중복 방지) 팁 원문에 이름이 있고 팁이 들어가면 별도 이름 없이 방향 → 서버 이름+팁', async () => {
+      const tipWithName = 'squat을 시작할게요. 무릎을 펴세요.';
+      const root = await mountReady(tipRoutine({ squatTip: tipWithName }));
+      assert.deepEqual(speeches('EXERCISE_INTRO').map((e) => e.text), ['측면 운동입니다.'], '이름은 팁에만(중복 없음)');
+      await done(speeches('EXERCISE_INTRO')[0]);
+      assert.deepEqual(speeches('EXERCISE_START').map((e) => e.text), [tipWithName], '기존 원문 그대로');
+      await unmount(root);
+    });
+
+    test('R96-2. (D1·D3) 이름이 든 팁이 10초를 넘으면 예약 제외 → 별도 이름·방향 묶음, 팁 미요청(이름 1회)', async () => {
+      const longWithName = `squat을 시작할게요. ${'무릎을 발끝 방향으로 천천히 굽혔다가 펴세요. '.repeat(3)}`.trim();
+      const root = await mountReady(tipRoutine({ squatTip: longWithName }));
+      assert.deepEqual(speeches('EXERCISE_INTRO').map((e) => e.text), ['첫 운동은 squat입니다. 측면 운동입니다.']);
+      await done(speeches('EXERCISE_INTRO')[0]);
+      assert.equal(sends('EXERCISE_START').length, 0);
+      await unmount(root);
+    });
+
+    for (const interRest of [0, 5]) {
+      test(`R96-3. 종목 간 휴식 ${interRest}초: 예산에 맞는 안내만, 준비시간·단계 진행 불변`, async () => {
+        const root = await mountReady(tipRoutine({ interRest }));
+        await done(speeches('EXERCISE_INTRO')[0]);
+        testMeasure.summary = { count: 3 };
+        await until(at('exercising', 0, 1));
+        await measure({ count: 3 });
+        await until(at('exercising', 0, 2));
+        await measure({ count: 3 });
+        testMeasure.value = null; testMeasure.summary = null;
+        await until(at('exercising', 1, 1));
+        const plankLead = speeches('EXERCISE_INTRO').slice(1);
+        if (interRest === 0) {
+          assert.equal(plankLead.length, 0, '0초: 안내 없음');
+          assert.equal(sends('EXERCISE_START').filter((e) => e.event.exerciseId === 'plank').length, 0);
+        } else {
+          for (const e of plankLead) assert.ok(e.text.length / 6 <= interRest, `5초 안에 읽을 수 있는 안내만: ${e.text}`);
+          assert.ok(!plankLead.some((e) => e.text.includes('측면')), '같은 측면 구간은 반복 없음');
+          assert.equal(sends('EXERCISE_START').filter((e) => e.event.exerciseId === 'plank').length, 1, '팁(약 3.2초)이 최우선으로 선정');
+          assert.equal(plankLead.length, 0, '이름(약 2.7초)은 남은 예산(약 1.8초)에 못 들어가 생략, 휴식 안내도 생략');
+        }
+        await unmount(root);
+      });
+    }
+
+    test('R96-4. (D6) 홈 이어하기(첫 준비 카운트다운 중 저장): 재개 즉시 방향만 1회, 이름·팁 없음', async () => {
+      let root = await mountReady(tipRoutine());
+      await act(async () => { ui.pill.onPressMenu(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onPressStop(); }); await settle();
+      await advance(500);
+      await act(async () => { ui.stage.onConfirmStop(); }); await settle();
+      assert.equal(useWorkoutDraftStore.getState().draft?.phase, 'countdown', 'HARNESS: 준비 중 임시저장');
+      await unmount(root);
+      ttsLog.length = 0;
+      root = await mount({ resume: '1' });
+      await cameraReady();
+      assert.equal(directionOnly().length, 0, '재개 전(일시정지 화면)에는 안내 없음');
+      await advance(500);
+      await act(async () => { ui.stage.onPressResume(); }); await settle();
+      assert.equal(ui.stage.phase.kind, 'countdown');
+      assert.deepEqual(directionOnly().map((e) => e.text), ['측면 운동입니다.']);
+      assert.equal(speeches('EXERCISE_INTRO').length, 0);
+      assert.equal(sends('EXERCISE_START').length, 0, '이어하기 이름·팁 생략(기존 정책)');
+      // 11-B-7-4: 새 세션의 준비 단계에도 같은 HUD 규칙(종료 직전 4~2초 1회)
+      const trace = [];
+      while (!at('exercising', 0, 1)()) {
+        if (ui.stage.phase.kind === 'countdown' && ui.hud.showDirection && trace.at(-1) !== ui.hud.seconds) trace.push(ui.hud.seconds);
+        await advance(250);
+      }
+      assert.deepEqual(trace, [4, 3, 2]);
+      await unmount(root);
+    });
+  });
   describe('8-8 SET_FEEDBACK 정상 응답 후 종목 간 안내', () => {
     const awaits = () => ttsLog.filter((e) => e.op === 'await');
 
     test('T88-1. 종목 종료: SET_FEEDBACK 응답을 기다린 뒤(최대 3초, 준비시간 예약) 휴식 안내 → 이름 → 팁, 기다리는 동안 stop·안내 없음', async () => {
       connected = true; holdReply = true;
       const root = await mountReady(tipRoutine());
+      await done(speeches('EXERCISE_INTRO')[0]); // #96: 첫 종목 이름·방향 정상 완료(다음 종목 방향 재시도 없음)
       await toInterExerciseRest();
       const lastSetFeedback = sends('SET_FEEDBACK').at(-1);
       const [wait] = awaits();
