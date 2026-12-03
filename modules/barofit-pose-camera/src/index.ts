@@ -1,3 +1,4 @@
+import { reportAiFailure } from '@/services/aiFailureTelemetry';
 import type { Landmark, PoseFrame } from '@barofit/pose';
 import { requireNativeView } from 'expo';
 import { requireOptionalNativeModule } from 'expo-modules-core';
@@ -120,8 +121,10 @@ export function PoseCameraView({
 
   const handlePoseError = useCallback(
     (event: NativeSyntheticEvent<PoseErrorPayload>) => {
-      if (!onPoseError || !event.nativeEvent) return;
-      onPoseError(event.nativeEvent);
+      if (!event.nativeEvent) return;
+      const code = event.nativeEvent.code;
+      if (code === 'MODEL_INIT_FAILED' || code === 'INFERENCE_FAILED') reportAiFailure(code);
+      onPoseError?.(event.nativeEvent);
     },
     [onPoseError],
   );

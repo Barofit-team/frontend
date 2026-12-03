@@ -1,3 +1,4 @@
+import { reportAiFailure } from '@/services/aiFailureTelemetry';
 import {
   AudioPlayer,
   AudioSource,
@@ -445,6 +446,8 @@ export const useTtsStore = create<TtsState>((set, get) => ({
     const speakNow = () => {
       if (speechGeneration !== generation) return;
       const fail = (err: unknown) => {
+        if (settled || speechGeneration !== generation) return;
+        reportAiFailure('LOCAL_TTS_FAILED');
         devWarn('TTS', `Speech error (${type}) → 로컬 음성 실패, 운동은 계속`, err);
         finish(false);
       };

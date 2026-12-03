@@ -1,3 +1,4 @@
+import { reportAiFailure } from '@/services/aiFailureTelemetry';
 import {
   BirdDogAnalyzer,
   BulgarianSplitSquatAnalyzer,
@@ -48,6 +49,13 @@ export interface PoseAnalyzer {
  *  - incomplete·not_implemented·unknown: null (기존 M10 미지원 경로)
  */
 export function createExerciseAnalyzer(routineExerciseId: string, measurementType: unknown): PoseAnalyzer | null {
+  return observeAnalyzer(() => buildExerciseAnalyzer(routineExerciseId, measurementType));
+}
+function observeAnalyzer<T>(operation: () => T): T {
+  try { return operation(); }
+  catch (error) { reportAiFailure('ANALYZER_FAILED'); throw error; }
+}
+function buildExerciseAnalyzer(routineExerciseId: string, measurementType: unknown): PoseAnalyzer | null {
   const support = poseSupportForSnapshot(routineExerciseId, measurementType);
   if (support.status !== 'supported') return null;
   switch (support.poseId) {
@@ -112,9 +120,9 @@ export function createPosePipeline(options: {
   isOwner: () => boolean; sendCoach: (event: CoachingEvent, fallbackText: string) => boolean; speak: (text: string) => void;
 }) {
   const coach = createPoseCoach(options.sendCoach, options.speak);
-  const controller = new ExerciseSessionController({
+  const controller = observeAnalyzer(() => new ExerciseSessionController({
     analyzer: options.analyzer as unknown as ConstructorParameters<typeof ExerciseSessionController>[0]['analyzer'],
-  });
+  }));
   let result: Completed | null = null;
   let performedAt: string | null = null;
   let lastLoggedCount = 0;
@@ -122,7 +130,7 @@ export function createPosePipeline(options: {
     /** frame.timestampMs는 sessionNow() 시간축이어야 한다(watchdog tick과 같은 축) */
     pushFrame(frame: PoseFrame): SessionState {
       if (result) throw new Error('종료된 세트입니다.');
-      const state = controller.pushFrame(frame);
+      const state = observeAnalyzer(() => controller.pushFrame(frame));
       if (state.frameResult) {
         const fr = state.frameResult as unknown as PoseFrameResult;
         coach.process(fr);
@@ -138,14 +146,14 @@ export function createPosePipeline(options: {
       return state;
     },
     /** 카메라 콜백이 멈춘 경우까지 감지하는 watchdog. 분석기 프레임을 합성하지 않는다 */
-    tick(nowMs: number): SessionState { return controller.tick(nowMs); },
+    tick(nowMs: number): SessionState { return observeAnalyzer(() => controller.tick(nowMs)); },
     pause(): SessionState { return controller.pause(); },
     /** 수동 일시정지 해제. Controller는 재인식 안정화 → 5초 countdown → active 순서로만 측정을 재개한다 */
     resume(): SessionState { return controller.resume(); },
     state(): SessionState { return controller.getState(); },
     async finish() {
       if (!result) {
-        result = (controller.finish() as Completed[]).find(event => event.type === 'set.completed') ?? null;
+        result = (observeAnalyzer(() => controller.finish()) as Completed[]).find(event => event.type === 'set.completed') ?? null;
         if (!result) throw new Error('세트 결과를 생성하지 못했습니다.');
         performedAt = new Date().toISOString();
       }
