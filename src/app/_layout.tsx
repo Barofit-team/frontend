@@ -1,3 +1,4 @@
+import { clearAiFailures, flushAiFailures } from '@/services/aiFailureTelemetry';
 import { Stack } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Alert, AppState } from 'react-native';
@@ -11,6 +12,11 @@ export default function RootLayout() {
   useInactivityAlarm();
   const owner = useAuthStore(state => state.user?.id);
   const warned = useRef(false);
+  useEffect(() => {
+    clearAiFailures();
+    const listener = AppState.addEventListener('change', () => { void flushAiFailures(); });
+    return () => { clearAiFailures(); listener.remove(); };
+  }, [owner]);
   useEffect(() => {
     if (!owner || owner === 'dev-user') return;
     const flush = () => void flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner)

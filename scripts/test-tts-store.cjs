@@ -7,6 +7,7 @@ const ts = require('../node_modules/typescript');
 const players = [];
 const spoken = [];
 let speakThrows = false;
+const telemetryReports = [];
 const speech = {
   speak: (text, options) => { if (speakThrows) throw new Error('speech unavailable'); spoken.push({ text, options }); },
   stop: () => Promise.resolve(),
@@ -45,6 +46,7 @@ const deps = {
   'expo-audio': audio,
   'expo-speech': speech,
   zustand: require('../node_modules/zustand'),
+  '@/services/aiFailureTelemetry': { reportAiFailure: code => telemetryReports.push(code) },
   '@/utils/devLog': { devLog() {}, devWarn() {} },
 };
 const mod = { exports: {} };
@@ -222,6 +224,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
   await check('B7 onDone 중복 실행 방지(완료 후 오류 콜백) · 오류도 1회', async () => {
     reset();
+    const beforeReports = telemetryReports.length;
     let doneCount = 0;
     store().playSpeech('안내 1', 'X', () => { doneCount += 1; });
     await tick();
@@ -229,11 +232,13 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     spoken.at(-1).options.onError(new Error('late'));
     spoken.at(-1).options.onDone();
     assert.equal(doneCount, 1);
+    assert.equal(telemetryReports.length, beforeReports, '완료 후 늦은 오류는 수집하지 않음');
     store().playSpeech('안내 2', 'X', () => { doneCount += 1; });
     await tick();
     spoken.at(-1).options.onError(new Error('tts failed'));
     spoken.at(-1).options.onDone();
     assert.equal(doneCount, 2, '오류로 끝나도 1회만');
+    assert.deepEqual(telemetryReports.slice(beforeReports), ['LOCAL_TTS_FAILED']);
   });
 
   await check('B7b 이슈 #96: onDone(completed) — 끝까지 재생 true, 오류 false(정상 안내 기록 구분)', async () => {
