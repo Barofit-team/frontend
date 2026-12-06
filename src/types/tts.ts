@@ -14,6 +14,7 @@ export interface BackendCoachingPayload {
   text: string;
   audioUrl?: string;
   audioBase64?: string;
+  feedbackMessages?: Record<string, string>;
   timestamp?: string;
 }
 
@@ -31,6 +32,7 @@ export interface CoachingEvent {
   eventType: CoachingEventType;
   exerciseId?: string;
   feedbackCode?: string;
+  errorCounts?: Record<string, number>;
   actualReps?: number;
   actualDurationSeconds?: number;
 }

@@ -1,4 +1,5 @@
 /** 서버 운동 세션과 코칭 연결 화면. AI 측정 결과 연동 전에는 세트 완료를 추정하지 않습니다. */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SESSION_CONFIG, type PoseFrame, type SessionPhase as ControllerPhase, type SessionState as ControllerState } from '@barofit/pose';
 import { randomUUID } from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -65,6 +66,7 @@ const INTER_EXERCISE_REST_TTS_TEXT = '가볍게 스트레칭하며 천천히 호
  * 시작 카운트다운이 10초라 이름 안내(약 2초) 뒤 3초를 기다려도 로컬 팁을 읽을 시간이 남는다
  */
 const COACH_REPLY_TIMEOUT_MS = 3000;
+const COACHING_FEEDBACK_CACHE_KEY = '@barofit/coaching_feedback_messages_v1';
 /** 로컬 Speech 길이 추정(한국어 기본 속도, 보수적으로). 남은 준비시간 안에 끝낼 수 있는 안내만 고른다 */
 const SPEECH_CHARS_PER_SECOND = 6;
 const speechSeconds = (text: string) => text.length / SPEECH_CHARS_PER_SECOND;
@@ -341,6 +343,26 @@ export default function WorkoutSessionScreen() {
   }, [snapshot, owner]);
 
   // Reconnect after an offline workout without interrupting local speech or delaying the session.
+  useEffect(() => {
+    // 완전 오프라인 시작 대비: 마지막 AUTH_OK에서 받은 서버 피드백 문구 맵을 기기 캐시에서 복원하고, 갱신 시 저장한다
+    const current = useTtsStore.getState().feedbackMessages ?? {};
+    if (Object.keys(current).length === 0) {
+      void AsyncStorage.getItem(COACHING_FEEDBACK_CACHE_KEY).then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (Object.keys(useTtsStore.getState().feedbackMessages ?? {}).length === 0) {
+          useTtsStore.getState().setFeedbackMessages?.(parsed);
+        }
+      }).catch(() => {});
+    }
+    return useTtsStore.subscribe((state, prev) => {
+      if (state.feedbackMessages && state.feedbackMessages !== prev.feedbackMessages &&
+          Object.keys(state.feedbackMessages).length > 0) {
+        void AsyncStorage.setItem(COACHING_FEEDBACK_CACHE_KEY, JSON.stringify(state.feedbackMessages)).catch(() => {});
+      }
+    });
+  }, []);
+
   useEffect(() => {
     if (!sessionReady || !owner) return;
     let disposed = false;
@@ -637,9 +659,12 @@ export default function WorkoutSessionScreen() {
         devLog('WorkoutSession', `set 분석 결과 (exerciseId=${activeSet.exerciseId}, routineSetId=${activeSet.routineSetId})`, completed.summary);
         // 주 측정값만 전달: REPS = count, DURATION = floor(holdSeconds). 보조값을 다른 측정 유형 값으로 보내지 않는다
         const isReps = activeSet.measurementType === 'REPS';
+        const setFeedback = activeSet.pipeline.getSetFeedback();
         useTtsStore.getState().sendCoachEvent({
           eventType: 'SET_FEEDBACK',
           exerciseId: activeSet.exerciseId,
+          feedbackCode: setFeedback.feedbackCode,
+          ...(setFeedback.errorCounts ? { errorCounts: setFeedback.errorCounts } : {}),
           actualReps: isReps && typeof summary?.count === 'number' ? summary.count : undefined,
           actualDurationSeconds:
             !isReps && typeof summary?.holdSeconds === 'number' ? Math.floor(summary.holdSeconds) : undefined,
@@ -702,6 +727,7 @@ export default function WorkoutSessionScreen() {
             canPlay: () => phaseRef.current.id === currentPhase.id && pauseRef.current === 'none' && controllerPhaseRef.current === 'active',
           }),
           speak: (text) => useTtsStore.getState().playSpeech(text, 'REP_FEEDBACK'),
+          getFeedbackMessages: () => useTtsStore.getState().feedbackMessages ?? {},
         });
         // 수동 일시정지 중 생성(이어하기·재시도)되면 같은 상태로 맞춘다: 정지 중이면 manually_paused, 재개 중이면 resume 경로
         if (pauseRef.current !== 'none') pipeline.pause();

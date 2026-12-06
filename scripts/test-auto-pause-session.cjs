@@ -98,7 +98,18 @@ class ApiError extends Error {
 }
 const stores = {
   auth: create(() => ({ user: { id: 'user-0' } })),
-  tts: create(() => ({ socketStatus: 'disconnected', sendCoachEvent: () => false, playSpeech: () => {}, stop: () => {}, awaitReply: (type, limits, next) => next() })),
+  tts: create(() => ({
+    socketStatus: 'disconnected',
+    feedbackMessages: {
+      HIP_DROP: '골반이 내려가지 않도록 몸통을 곧게 유지해 주세요.',
+      SQUAT_SHALLOW: '가능한 범위에서 조금 더 깊게 움직여 주세요.',
+    },
+    setFeedbackMessages: () => {},
+    sendCoachEvent: () => false,
+    playSpeech: () => {},
+    stop: () => {},
+    awaitReply: (type, limits, next) => next(),
+  })),
   today: create(() => ({ sessions: [], routineSnapshot: null })),
   result: create(() => ({ openApiSession: () => {} })),
 };
@@ -3435,7 +3446,7 @@ describe('8단계 TTS — 화면 흐름', () => {
       const root = await shallowSquat();
       assert.equal(repSends().length, 1);
       const [{ event, fallback }] = repSends();
-      assert.deepEqual([event.feedbackCode, fallback.text, fallback.timeoutMs], ['SHALLOW_RANGE', SHALLOW_TEXT, 3000]);
+      assert.deepEqual([event.feedbackCode, fallback.text, fallback.timeoutMs], ['SQUAT_SHALLOW', SHALLOW_TEXT, 3000]);
       assert.equal(speeches('REP_FEEDBACK').length, 0);
       assert.equal(fallback.canPlay(), true, '운동 수행 중: 대체 가능');
       await advance(5000);
