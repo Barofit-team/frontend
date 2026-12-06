@@ -170,22 +170,20 @@ export default function MonthlyWorkoutRecordsScreen() {
           onSelectDate={setSelectedDate}
         />
 
-        {isCalendarLoading && !calendarError ? (
-          <ActivityIndicator
-            style={styles.calendarLoading}
-            color={RecordColors.textSecondary}
-            accessibilityLabel="운동 달력을 불러오는 중"
-          />
-        ) : null}
-        {calendarError ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={retryCalendar}
-            hitSlop={8}
-            style={styles.calendarError}>
-            <Text style={styles.retryText}>{calendarError} 다시 시도</Text>
-          </Pressable>
-        ) : null}
+        {/* 탭 재진입 때마다 재조회하며 로딩/오류가 나타났다 사라지는데, 높이를 고정해 그 아래
+            내용이 들썩이지 않게 한다 */}
+        <View style={styles.calendarStatus}>
+          {isCalendarLoading && !calendarError ? (
+            <ActivityIndicator
+              color={RecordColors.textSecondary}
+              accessibilityLabel="운동 달력을 불러오는 중"
+            />
+          ) : calendarError ? (
+            <Pressable accessibilityRole="button" onPress={retryCalendar} hitSlop={8}>
+              <Text style={styles.retryText}>{calendarError} 다시 시도</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.sectionHeading}>
@@ -336,8 +334,7 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 13, fontWeight: '600', color: RecordColors.text, textDecorationLine: 'underline' },
   loading: { marginVertical: 20 },
   footer: { marginTop: 16, alignSelf: 'center' },
-  calendarError: { marginTop: 12, alignSelf: 'center' },
-  calendarLoading: { marginTop: 12 },
+  calendarStatus: { marginTop: 12, minHeight: 20, alignItems: 'center', justifyContent: 'center' },
   footerText: { fontSize: 12, color: RecordColors.textSecondary },
   pressed: { opacity: 0.6 },
 });
