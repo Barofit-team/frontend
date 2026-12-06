@@ -59,6 +59,7 @@
     "test:onboarding": "node scripts/test-onboarding-store.cjs",
     "test:recommendations": "node scripts/test-recommendation-policy.cjs",
     "test:home": "node scripts/test-home-routine.cjs",
+    "test:chat": "node scripts/test-chat.cjs",
     "generate:ai-metadata": "node scripts/generate-ai-metadata.cjs",
     "test:ai-telemetry": "node scripts/generate-ai-metadata.cjs --check && node scripts/test-ai-telemetry.cjs"
   },
