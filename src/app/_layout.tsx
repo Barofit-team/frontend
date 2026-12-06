@@ -1,3 +1,4 @@
+import { useWeeklyEngagement } from '@/hooks/useWeeklyEngagement';
 import { clearAiFailures, flushAiFailures } from '@/services/aiFailureTelemetry';
 import { Stack } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -10,6 +11,7 @@ import { useInactivityAlarm } from '@/hooks/useInactivityAlarm';
 
 export default function RootLayout() {
   useInactivityAlarm();
+  useWeeklyEngagement();
   const owner = useAuthStore(state => state.user?.id);
   const warned = useRef(false);
   useEffect(() => {

@@ -117,6 +117,7 @@ export interface WorkoutPlanStep {
 export interface WorkoutPlanDay {
   date: string; // YYYY-MM-DD (Asia/Seoul)
   planId: string | null;
+  version?: number | null;
   routine: RoutineDetail | null;
   steps: WorkoutPlanStep[];
   estimatedMinutes: number | null;
