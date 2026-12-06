@@ -85,7 +85,7 @@ export default function WorkoutResultScreen() {
 
   const apiSessionId = storeResult?.source === 'api' ? storeResult.sessionId : null;
   const isApiMode = apiSessionId !== null;
-  const report = useWorkoutResultReport(apiSessionId);
+  const report = useWorkoutResultReport(apiSessionId, reportDate);
   const mockResult = storeResult?.source === 'mock' ? storeResult : null;
   const result: WorkoutResultView | null = isApiMode ? report.view : mockResult;
 

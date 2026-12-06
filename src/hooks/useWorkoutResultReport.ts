@@ -77,8 +77,11 @@ export function isCurrentScoreLast(history: PostureScoreHistory, currentScore: n
  *  - sessionId가 null이면 세 API 모두 요청하지 않습니다(Mock 화면).
  *  - /scores는 /result에서 이번 점수가 있는 종목을 찾은 뒤에만 요청합니다.
  *  - 세 API의 로딩·오류는 따로 돌려줘, 한 API 실패가 다른 영역 표시를 막지 않습니다.
+ *  - asOfDate: 과거 리포트를 열 때(record 탭 등) 그 리포트의 날짜. 비교 그래프(/recent-scores)가
+ *    그 이후에 생성된 리포트를 끌어오지 않도록 기준으로 전달합니다. 방금 완료한 운동 직후처럼
+ *    기준 날짜가 없으면 생략해 지금 시점 기준 최신 그래프를 그립니다.
  */
-export function useWorkoutResultReport(sessionId: string | null) {
+export function useWorkoutResultReport(sessionId: string | null, asOfDate?: string | null) {
   const resultQuery = useWorkoutSessionResult(sessionId);
   const generatedQuery = useGeneratedReport(sessionId);
   const target = useMemo(() => pickScoreExercise(resultQuery.result), [resultQuery.result]);
@@ -95,7 +98,7 @@ export function useWorkoutResultReport(sessionId: string | null) {
     }
     let cancelled = false;
     setRecentError(null);
-    getReportRecentScores(5)
+    getReportRecentScores(5, asOfDate)
       .then((data) => {
         if (!cancelled) setRecentTrend(data);
       })
@@ -109,7 +112,7 @@ export function useWorkoutResultReport(sessionId: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, recentAttempt]);
+  }, [sessionId, asOfDate, recentAttempt]);
 
   const resultParts = resultQuery.screenParts;
   const elapsedSeconds = resultQuery.result?.elapsedSeconds ?? null;
