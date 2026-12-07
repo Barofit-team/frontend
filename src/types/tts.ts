@@ -1,5 +1,4 @@
 export type CoachingEventType =
-  | 'WORKOUT_START'
   | 'EXERCISE_START'
   | 'REP_FEEDBACK'
   | 'SET_FEEDBACK'
@@ -31,6 +30,7 @@ export type SocketConnectionStatus = 'disconnected' | 'connecting' | 'connected'
 export interface CoachingEvent {
   eventType: CoachingEventType;
   exerciseId?: string;
+  bodyView?: 'front' | 'side';
   feedbackCode?: string;
   errorCounts?: Record<string, number>;
   actualReps?: number;

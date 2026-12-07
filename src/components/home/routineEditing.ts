@@ -28,11 +28,12 @@ export function parseDuration(value: string): number | null {
 export function editableRoutine(source: RoutineDetail): RoutineDetail {
   return {
     ...source,
-    interExerciseRestSeconds: source.interExerciseRestSeconds ?? 60,
+    interExerciseRestSeconds: Math.max(40, source.interExerciseRestSeconds ?? 60),
     exercises: source.exercises.map((e) => ({
       ...e,
       sets: e.sets.map((s) => ({
         ...s,
+        restSeconds: Math.max(40, s.restSeconds ?? 40),
         timeLimitSeconds:
           e.measurementType === 'REPS' ? (s.timeLimitSeconds ?? 60) : null,
       })),
@@ -95,12 +96,13 @@ export function withInterExerciseRestSeconds(
   routine: RoutineDetail,
   seconds: number,
 ): RoutineDetail {
+  const clamped = Math.max(40, seconds);
   return {
     ...routine,
-    interExerciseRestSeconds: seconds,
+    interExerciseRestSeconds: clamped,
     exercises: routine.exercises.map((e) => ({
       ...e,
-      sets: e.sets.map((s) => ({ ...s, restSeconds: seconds })),
+      sets: e.sets.map((s) => ({ ...s, restSeconds: clamped })),
     })),
   };
 }

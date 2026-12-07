@@ -2,6 +2,7 @@
  * 운동 준비 Workout Flow: Place device → Adjust Angle → User Position(대기·완료) → Exercise
  */
 import { READINESS_PROFILES } from '@barofit/pose';
+import { useKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -36,6 +37,8 @@ const SHOW_DEV_STEP_NAV = __DEV__ && process.env.EXPO_PUBLIC_F03_STEP_NAV === '1
 const SESSION_ENTRY_DELAY_MS = 1500;
 
 export default function WorkoutPreparationScreen() {
+  useKeepAwake('barofit-workout-preparation', { suppressDeactivateWarnings: true });
+
   const params = useLocalSearchParams<{ step?: string; exerciseId?: string }>();
   const [step, setStep] = useState<PreparationStep>(() =>
     isPreparationStep(params.step) ? params.step : 'place-device'
@@ -84,11 +87,7 @@ export default function WorkoutPreparationScreen() {
   }, []);
 
   const handlePressVoice = useCallback(() => {
-    if (step === 'place-device') {
-      useTtsStore.getState().playSpeech('기기를 비스듬하게 벽에 세워주세요', 'PREP_GUIDE');
-    } else if (step === 'adjust-angle-1') {
-      useTtsStore.getState().playSpeech('원과 점선이 겹치도록 각도를 조절해주세요', 'PREP_GUIDE');
-    } else {
+    if (step === 'user-position' || step === 'user-position-complete') {
       playUserPositionVoice();
     }
   }, [step, playUserPositionVoice]);

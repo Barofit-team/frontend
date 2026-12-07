@@ -51,7 +51,7 @@ export function ExerciseSetSheet({
       limit: formatDuration(s.timeLimitSeconds ?? 60),
     })),
   );
-  const [rest, setRest] = useState(exercise.sets[0]?.restSeconds ?? 60);
+  const [rest, setRest] = useState(Math.max(40, exercise.sets[0]?.restSeconds ?? 60));
   const [restChanged, setRestChanged] = useState(false);
   const save = async () => {
     const sets = rows.map((row, i) => ({
@@ -234,10 +234,10 @@ export function ExerciseSetSheet({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="세트 간 휴식 줄이기"
-                  disabled={busy || rest <= 0}
+                  disabled={busy || rest <= 40}
                   onPress={() => {
                     setRestChanged(true);
-                    setRest((x) => Math.max(0, x - 10));
+                    setRest((x) => Math.max(40, x - 10));
                   }}
                   style={({ pressed }) => [styles.step, pressed && styles.lightPressed, busy && styles.disabled]}
                 >

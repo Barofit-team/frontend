@@ -3,6 +3,7 @@ import { getEngagement } from '@/services/engagementService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SESSION_CONFIG, type PoseFrame, type SessionPhase as ControllerPhase, type SessionState as ControllerState } from '@barofit/pose';
 import { randomUUID } from 'expo-crypto';
+import { useKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import { SessionColors } from '@/components/workout-session/sessionPalette';
 import { countSets, estimateRemainingSeconds, recognitionGuideText, routineSummaryOf } from '@/components/workout-session/sessionProgress';
 import {
   EXERCISES,
+  START_COUNTDOWN_SECONDS,
   type ExerciseConfig,
   type RoutineItem,
 } from '@/components/workout-session/sessionConfig';
@@ -29,7 +31,7 @@ import {
   type SessionPhase,
 } from '@/components/workout-session/sessionFlow';
 import { WorkoutCompleteView } from '@/components/workout-session/WorkoutCompleteView';
-import { DIRECTION_TTS_TEXT, nextDirectionSegment, planExerciseIntro, type DirectionSegment } from '@/components/workout-session/sessionAnnouncement';
+import { composeExerciseStartText } from '@/components/workout-session/sessionAnnouncement';
 import { poseBodyView } from '@/services/poseExerciseIds';
 import { createWorkoutSessionDraft, type WorkoutSessionSync, type WorkoutStatus } from '@/services/workoutSessionService';
 import { clearLocalWorkout, flushWorkoutQueue, getLocalWorkout, pendingCount, queueSession, savePosition, settleStaleWorkout } from '@/services/offlineWorkout';
@@ -38,7 +40,7 @@ import { createExerciseAnalyzer, createPosePipeline } from '@/services/posePipel
 import { SESSION_WATCHDOG_MS, sessionNow } from '@/services/sessionClock';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type { WorkoutDraft } from '@/stores/useWorkoutDraftStore';
-import { connectSessionCoach, playLocalMp3 } from '@/services/ttsService';
+import { connectSessionCoach, createCountdownBeeper, playLocalMp3, type CountdownBeeper } from '@/services/ttsService';
 import { useTtsStore } from '@/stores/useTtsStore';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useWorkoutResultStore } from '@/stores/useWorkoutResultStore';
@@ -58,19 +60,25 @@ type PauseState = 'none' | 'paused' | 'stop-confirm' | 'resuming';
 const TAP_LOCK_MS = 400;
 
 
-/** 세트 시작 효과음(외부 음원 아님: Python 표준 wave 모듈로 생성한 880Hz→1320Hz 0.38초 비프) */
+/** 5초 카운트다운 비프음(4·3·2·1 짧은 삐 + 0초 시작 높은 삐!!) */
+const COUNTDOWN_TICK_AUDIO = require('../../assets/audio/countdown_tick.wav');
 const SESSION_START_AUDIO = require('../../assets/audio/session_start.wav');
+/** 서버 ElevenLabs 동일 보이스로 프리렌더된 고정 안내 MP3 */
+const BODY_LOST_AUDIO = require('../../assets/audio/body_lost.mp3');
+const WORKOUT_FINISH_AUDIO = require('../../assets/audio/workout_finish.mp3');
 const BODY_LOST_TTS_TEXT = '카메라에 전신이 감지되지 않습니다.';
-const INTER_EXERCISE_REST_TTS_TEXT = '가볍게 스트레칭하며 천천히 호흡하세요.';
+const WORKOUT_FINISH_TTS_TEXT = '오늘 운동을 마쳤습니다. 수고하셨습니다.';
 /**
  * 서버 코칭 응답(EXERCISE_START·REP_FEEDBACK) 대기 한도. 넘으면 로컬 Speech로 대체하고 늦은 응답은 버린다.
- * 시작 카운트다운이 10초라 이름 안내(약 2초) 뒤 3초를 기다려도 로컬 팁을 읽을 시간이 남는다
  */
 const COACH_REPLY_TIMEOUT_MS = 3000;
 const COACHING_FEEDBACK_CACHE_KEY = '@barofit/coaching_feedback_messages_v1';
-/** 로컬 Speech 길이 추정(한국어 기본 속도, 보수적으로). 남은 준비시간 안에 끝낼 수 있는 안내만 고른다 */
-const SPEECH_CHARS_PER_SECOND = 6;
-const speechSeconds = (text: string) => text.length / SPEECH_CHARS_PER_SECOND;
+/** 세트 수행 중 실시간 자세 교정(REP_FEEDBACK) 발화 여부. false여도 세트 종료 SET_FEEDBACK용 오류 집계는 계속 수행한다. */
+const ENABLE_REP_FEEDBACK = false;
+/** 종목 간 휴식에서 다음 종목 설명(EXERCISE_START)을 시작하는 남은 시간(초) */
+const NEXT_EXERCISE_INTRO_TRIGGER_SECONDS = 20;
+/** 운동 시작 직전 5초 카운트다운: 남은 4·3·2·1초에 짧은 삐 × 4 + 0초(운동 시작)에 높은 삐!! */
+const COUNTDOWN_BEEP_START_SECONDS = 4;
 
 /** 일시 정지 화면·중단 시트에 표시할 진행 상태 문구 */
 function describePause(phase: ActivePhase, exerciseName: string) {
@@ -127,21 +135,29 @@ function resolveTargetReps(
   return locallyAdded && isTargetReps(last) ? last : null;
 }
 
+/** 운동 세션이 완료되기 전까지 화면 자동 절전을 방지한다. */
+function SessionKeepAwake() {
+  useKeepAwake('barofit-workout-session', { suppressDeactivateWarnings: true });
+  return null;
+}
+
 export default function WorkoutSessionScreen() {
   const insets = useSafeAreaInsets();
   const owner = useAuthStore(state => state.user?.id);
   const params = useLocalSearchParams<{ resume?: string }>();
   const resumeDraft = useRef(params.resume === '1' ? useWorkoutDraftStore.getState().draft : null);
   /**
-   * 앱을 나갔다가 이어하는 세션에서 운동 중이던 세트는 처음부터 다시 한다(새 Controller·분석기는 측정값 0에서 시작하므로 타이머도 전체 시간).
-   * 휴식·시작 카운트다운(측정 없는 단계)만 저장된 남은 시간을 이어간다. 화면 안의 일시정지·재개는 phase가 바뀌지 않아 영향 없다.
+   * 운동 이어하기는 중단 당시 단계(운동 중·휴식·준비)·횟수·남은 시간과 무관하게
+   * 첫 시작과 동일한 20초 시작 카운트다운(15초 종목 설명 + 5초 카운트 비프)으로 시작한다.
    */
-  const resumeRemainingSeconds = resumeDraft.current && resumeDraft.current.phase !== 'exercising'
-    ? resumeDraft.current.remainingSeconds : null;
-  const initialPhase: SessionPhase = !resumeDraft.current ? INITIAL_PHASE
-    : resumeDraft.current.phase === 'resting'
-      ? { id: 0, kind: 'resting', exerciseIndex: resumeDraft.current.exerciseIndex, completedSet: resumeDraft.current.set }
-      : { id: 0, kind: resumeDraft.current.phase, exerciseIndex: resumeDraft.current.exerciseIndex, set: resumeDraft.current.set };
+  const initialPhase: SessionPhase = !resumeDraft.current
+    ? INITIAL_PHASE
+    : {
+        id: 0,
+        kind: 'countdown',
+        exerciseIndex: resumeDraft.current.exerciseIndex,
+        set: resumeDraft.current.phase === 'resting' ? resumeDraft.current.set + 1 : resumeDraft.current.set,
+      };
   const sessions = useTodayRoutineStore((state) => state.sessions);
   const snapshot = useTodayRoutineStore((state) => state.routineSnapshot);
   const [sessionReady, setSessionReady] = useState(false);
@@ -150,7 +166,7 @@ export default function WorkoutSessionScreen() {
   const startPromise = useRef<Promise<{ sessionId: string; session: WorkoutSessionSync }> | null>(null);
   const updateQueue = useRef<Promise<void>>(Promise.resolve());
   const running = useRef<{ started: number; kind: 'active' | 'rest' } | null>(null);
-  const remainingRef = useRef(resumeRemainingSeconds ?? 0);
+  const remainingRef = useRef(START_COUNTDOWN_SECONDS);
   const positionRef = useRef<WorkoutDraft | null>(resumeDraft.current);
   const coachCleanup = useRef<(() => void) | null>(null);
   const coachAttempting = useRef(false);
@@ -177,67 +193,71 @@ export default function WorkoutSessionScreen() {
    * 카운트다운이 끝나거나(운동 시작) 일시정지되면 남은 안내는 재생하지 않는다. 타이머는 건드리지 않는다.
    */
   const announcedPhaseId = useRef<number | null>(null);
-  /** 이슈 #96 D4: 같은 촬영 방향 구간의 방향 음성 정상 완료 여부. 화면(세션)마다 새로 시작한다(홈 이어하기 = 새 화면) */
-  const directionSegment = useRef<DirectionSegment>({ view: null, done: false });
-  /** 이슈 #96 D6: 홈에서 이어하기면 복원 후 첫 준비시간에 방향을 다시 안내한다(일시정지 복귀는 해당 없음) */
-  const resumeDirectionPending = useRef(resumeDraft.current !== null);
-  /** 이번 종목의 방향 음성이 필요하면 문구, 아니면 ''. 구간 상태도 갱신한다 */
-  const directionFor = useCallback((exerciseId: string) => {
-    const view = poseBodyView(exerciseId);
-    const next = nextDirectionSegment(directionSegment.current, view);
-    directionSegment.current = next.segment;
-    return { view, text: next.needed && view ? DIRECTION_TTS_TEXT[view] : '' };
-  }, []);
-  /** 끝까지 재생된 방향 안내만 구간 완료로 기록한다(생략·오류·중단은 다음 종목 첫 준비에서 다시 시도) */
-  const markDirectionDone = useCallback((view: string | null, completed: boolean) => {
-    if (completed && view !== null && directionSegment.current.view === view) directionSegment.current = { view, done: true };
+  /** 종목 간 휴식 후반부(남은 시간 <= 20초)에 실행할 다음 종목 EXERCISE_START 예약 */
+  const pendingNextIntroRef = useRef<{ phaseId: number; triggerAtSeconds: number; fire: () => void } | null>(null);
+  /** 5초 카운트다운 비프음(4·3·2·1 짧은 삐 + 0초 시작 높은 삐!!) 프리로드 플레이어 */
+  const countdownBeeperRef = useRef<CountdownBeeper | null>(null);
+  const lastCountdownBeepKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const beeper = createCountdownBeeper(COUNTDOWN_TICK_AUDIO, SESSION_START_AUDIO);
+    countdownBeeperRef.current = beeper;
+    return () => {
+      countdownBeeperRef.current = null;
+      beeper.dispose();
+    };
   }, []);
   const announceExercise = useCallback((target: SessionPhase) => {
-    if (target.kind !== 'countdown' || target.set !== 1 || announcedPhaseId.current === target.id) return;
+    if (target.kind !== 'countdown' || (target.id !== 0 && target.set !== 1) || announcedPhaseId.current === target.id) return;
     const exercise = snapshot?.exercises[target.exerciseIndex];
     if (!exercise) return;
     announcedPhaseId.current = target.id;
-    resumeDirectionPending.current = false;
-    const tip = exercise.introTtsText?.trim() ?? '';
-    const direction = directionFor(exercise.exerciseId);
-    const isCurrent = () => phaseRef.current.id === target.id && pauseRef.current === 'none';
-    const fits = (text: string) => speechSeconds(text) <= remainingRef.current;
-    const sendTip = () => {
-      if (!tip || !isCurrent()) return;
-      const tts = useTtsStore.getState();
-      const sent = tts.sendCoachEvent({ eventType: 'EXERCISE_START', exerciseId: exercise.exerciseId },
-        { text: tip, timeoutMs: COACH_REPLY_TIMEOUT_MS, canPlay: () => isCurrent() && fits(tip) });
-      if (!sent && fits(tip)) tts.playSpeech(tip, 'EXERCISE_START');
-    };
-    // introTtsText에 이미 종목 이름이 있으면 팁이 선정될 때만 이름을 다시 읽지 않는다(팁이 빠지면 별도 이름)
-    const plan = (remainingSeconds: number) => planExerciseIntro({
-      remainingSeconds, tip, speechSeconds, nameInTip: tip.includes(exercise.name),
-      name: `${target.exerciseIndex > 0 ? '다음' : '첫'} 운동은 ${exercise.name}입니다.`,
-      direction: direction.text, rest: target.exerciseIndex > 0 ? INTER_EXERCISE_REST_TTS_TEXT : '',
+    const bodyView = poseBodyView(exercise.exerciseId);
+    const fallbackText = composeExerciseStartText({
+      name: exercise.name,
+      introTtsText: exercise.introTtsText,
+      bodyView,
     });
+    if (!fallbackText) return;
+    const isCurrent = () => phaseRef.current.id === target.id && pauseRef.current === 'none';
     const start = () => {
       if (!isCurrent()) return;
-      const selected = plan(remainingRef.current);
-      devLog('TTS', `종목 안내 phase#${target.id}`, { remainingSeconds: remainingRef.current, ...selected });
-      useTtsStore.getState().stop(); // 남은 세트 피드백·늦은 응답 정리
-      const afterLead = (completed: boolean) => {
-        if (selected.direction) markDirectionDone(direction.view, completed);
-        if (selected.tip) sendTip();
-      };
-      if (selected.lead) useTtsStore.getState().playSpeech(selected.lead, 'EXERCISE_INTRO', afterLead);
-      else if (selected.tip) sendTip();
+      devLog('TTS', `종목 안내 phase#${target.id}`, {
+        remainingSeconds: remainingRef.current,
+        exerciseId: exercise.exerciseId,
+        bodyView,
+      });
+      const tts = useTtsStore.getState();
+      tts.stop(); // 남은 세트 피드백·늦은 응답 정리
+      const sent = tts.sendCoachEvent(
+        {
+          eventType: 'EXERCISE_START',
+          exerciseId: exercise.exerciseId,
+          ...(bodyView ? { bodyView } : {}),
+        },
+        { text: fallbackText, timeoutMs: COACH_REPLY_TIMEOUT_MS, canPlay: isCurrent },
+      );
+      if (!sent) tts.playSpeech(fallbackText, 'EXERCISE_START');
     };
-    if (target.exerciseIndex === 0) {
+    if (target.id === 0 || target.exerciseIndex === 0) {
       start();
       return;
     }
-    // 종목 간: 직전 세트 SET_FEEDBACK이 3초 안에 오면 끝까지 들은 뒤 안내. 다음 종목 이름·팁(+팁 서버 대기)을 읽을 시간이
-    // 모자라기 전에는 대기·재생을 끝내고 넘어간다. 로컬 SET_FEEDBACK 문구는 만들지 않는다
-    const reserved = plan(remainingRef.current);
-    const reserveSeconds = reserved.reservedSeconds + (reserved.tip ? COACH_REPLY_TIMEOUT_MS / 1000 : 0);
-    const maxMs = Math.floor((remainingRef.current - reserveSeconds) * 1000);
-    useTtsStore.getState().awaitReply('SET_FEEDBACK', { replyMs: COACH_REPLY_TIMEOUT_MS, maxMs }, start);
-  }, [snapshot, directionFor, markDirectionDone]);
+    // 종목 간 휴식(타이머 유지, 최소 30초): 전반부(~20초 전)는 직전 운동 SET_FEEDBACK,
+    // 남은 시간 20초부터 다음 종목 EXERCISE_START(약 15초), 남은 5초(4·3·2·1·0)는 카운트 비프음으로 진행한다.
+    const triggerAtSeconds = NEXT_EXERCISE_INTRO_TRIGGER_SECONDS;
+    const fireSecondHalf = () => {
+      if (!isCurrent()) return;
+      // 남은 20초 시점에 SET_FEEDBACK이 아직 재생 중이면 끝까지 기다린 뒤(최대 4초 안전 상한) 이어서 재생하고,
+      // 이미 끝났거나 미도착이면 즉시 다음 종목 안내를 시작한다.
+      const maxWaitMs = Math.max(0, Math.floor((remainingRef.current - 16) * 1000));
+      useTtsStore.getState().awaitReply('SET_FEEDBACK', { replyMs: 0, maxMs: maxWaitMs }, start);
+    };
+    if (remainingRef.current <= triggerAtSeconds) {
+      fireSecondHalf();
+      return;
+    }
+    pendingNextIntroRef.current = { phaseId: target.id, triggerAtSeconds, fire: fireSecondHalf };
+  }, [snapshot]);
   useEffect(() => {
     if (!cameraReady) return;
     const action = pendingCameraReadyAction.current;
@@ -328,10 +348,10 @@ export default function WorkoutSessionScreen() {
       flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner).then(() => connectSessionCoach(draft.sessionId)).then((cleanup) => {
         if (cancelled) { cleanup(); return; }
         coachCleanup.current = cleanup;
-        if (!resumeDraft.current) runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
+        runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
       }).catch(() => {
         // 연결 실패: sendCoachEvent가 false라 announceExercise가 introTtsText 로컬 Speech로 대체한다
-        if (!cancelled && !resumeDraft.current) runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
+        if (!cancelled) runWhenCameraReady(() => { if (!cancelled) announceExercise(phaseRef.current); });
       }).finally(() => { coachAttempting.current = false; });
     }).catch(() => { if (!cancelled) setSessionError('운동 세션을 저장하지 못했어요. 연결을 확인한 후 다시 시작해 주세요.'); });
     return () => {
@@ -419,7 +439,7 @@ export default function WorkoutSessionScreen() {
   );
 
   const [phase, setPhase] = useState<SessionPhase>(initialPhase);
-  const [pause, setPause] = useState<PauseState>(resumeDraft.current ? 'paused' : 'none');
+  const [pause, setPause] = useState<PauseState>('none');
   const pauseRef = useRef<PauseState>(pause);
   pauseRef.current = pause;
   /**
@@ -474,19 +494,26 @@ export default function WorkoutSessionScreen() {
   useEffect(() => {
     const previous = phaseRef.current;
     phaseRef.current = phase;
-    // 시작·휴식 카운트다운이 끝나 새 세트가 시작될 때만 시작음(재개·M10 재시도·이어하기는 countdown을 거치지 않음).
-    // 남은 안내·늦은 서버 응답은 운동 시작 이후로 넘기지 않는다
-    // asset 준비가 늦어도 다른 단계·화면 이탈 후에 울리거나, 그사이 시작된 음성(LOST 안내·자세 교정)을 끊지 않는다
+    // 시작 카운트다운 또는 휴식이 끝나 새 세트가 시작될 때 시작음(삐!!).
+    // 재개·M10 재시도·이어하기는 countdown/resting을 거치지 않음. 남은 안내·늦은 서버 응답은 운동 시작 이후로 넘기지 않는다.
     let soundValid = true;
-    if (previous.kind === 'countdown' && phase.kind === 'exercising' && previous.id !== phase.id) {
+    if ((previous.kind === 'countdown' || previous.kind === 'resting') && phase.kind === 'exercising' && previous.id !== phase.id) {
       useTtsStore.getState().stop();
-      void playLocalMp3(SESSION_START_AUDIO, '', () =>
-        soundValid && pauseRef.current === 'none' && !useTtsStore.getState().isPlaying);
+      if (countdownBeeperRef.current) {
+        countdownBeeperRef.current.playStart();
+      } else {
+        void playLocalMp3(SESSION_START_AUDIO, '', () =>
+          soundValid && pauseRef.current === 'none' && !useTtsStore.getState().isPlaying);
+      }
     }
     // 새 세트(또는 M10 재시도의 새 phase)는 측정값을 새로 시작. 일시정지·복귀는 phase가 그대로라 유지된다
     setMeasuredCount(null);
     setMeasuredHoldSeconds(null);
     setSelectedSide('both');
+    // 단계가 바뀌면 이전 단계에 예약된 종목 간 후반부 안내도 정리한다
+    if (pendingNextIntroRef.current && pendingNextIntroRef.current.phaseId !== phase.id) {
+      pendingNextIntroRef.current = null;
+    }
     // 단계가 바뀌면 이전 세트 Controller 상태를 이어받지 않는다(새 세트는 첫 프레임에서 새 Controller 생성)
     controllerPhaseRef.current = null;
     controllerStateRef.current = null;
@@ -498,7 +525,7 @@ export default function WorkoutSessionScreen() {
   useEffect(() => {
     if (!sessionReady || pause !== 'none' || autoPaused || waitingForPose || phase.kind === 'completed') return;
     const kind = phase.kind === 'exercising' ? 'active'
-      : phase.kind === 'resting' || (phase.kind === 'countdown' && phase.exerciseIndex > 0 && phase.set === 1) ? 'rest' : null;
+      : phase.kind === 'resting' || (phase.id > 0 && phase.kind === 'countdown' && phase.exerciseIndex > 0 && phase.set === 1) ? 'rest' : null;
     if (!kind) return;
     running.current = { started: Date.now(), kind };
     return () => {
@@ -510,23 +537,11 @@ export default function WorkoutSessionScreen() {
     };
   }, [phase, pause, autoPaused, waitingForPose, sessionReady]);
 
-  // 종목 간 휴식(두 번째 종목부터의 첫 세트 카운트다운) 진입 시 휴식 안내 → 다음 종목 안내
+  // 종목 간 휴식(진행 중 id > 0에서 두 번째 종목부터의 첫 세트 카운트다운) 진입 시 후반부 다음 종목 안내 예약
   useEffect(() => {
-    if (!sessionReady || !cameraReady || pause !== 'none' || phase.kind !== 'countdown' || phase.set !== 1 || phase.exerciseIndex === 0) return;
+    if (!sessionReady || !cameraReady || pause !== 'none' || phase.id === 0 || phase.kind !== 'countdown' || phase.set !== 1 || phase.exerciseIndex === 0) return;
     announceExercise(phase);
   }, [phase, pause, sessionReady, cameraReady, announceExercise]);
-  // 이슈 #96 D6: 홈에서 이어하기 후 첫 준비시간에 현재 종목 방향만 다시 안내(이름·팁 이어하기 생략은 기존 그대로).
-  // 종목 간 첫 세트 준비는 위 announceExercise가 방향까지 안내한다. 운동·휴식 중에 복원되면 다음 준비시간까지 기다린다(운동 중 준비 음성 없음)
-  useEffect(() => {
-    if (!resumeDirectionPending.current || !sessionReady || !cameraReady || pause !== 'none' || phase.kind !== 'countdown') return;
-    if (phase.set === 1 && phase.exerciseIndex > 0) return;
-    resumeDirectionPending.current = false;
-    const exercise = snapshot?.exercises[phase.exerciseIndex];
-    if (!exercise) return;
-    const direction = directionFor(exercise.exerciseId);
-    if (!direction.text || speechSeconds(direction.text) > remainingRef.current) return;
-    useTtsStore.getState().playSpeech(direction.text, 'EXERCISE_DIRECTION', completed => markDirectionDone(direction.view, completed));
-  }, [phase, pause, sessionReady, cameraReady, snapshot, directionFor, markDirectionDone]);
   /**
    * 신체 인식 실패(자동 일시정지 LOST) 안내: 장애 구간당 1회. 자세 조언·늦은 응답을 끊고 고정 문구를 로컬 Speech로 안내한다.
    * 장애 구간은 Controller가 다시 active(정상 운동)가 되거나 새 세트(Controller 없음)가 될 때만 끝난다.
@@ -538,13 +553,31 @@ export default function WorkoutSessionScreen() {
       if (lostAnnouncedRef.current) return;
       lostAnnouncedRef.current = true;
       useTtsStore.getState().stop();
-      useTtsStore.getState().playSpeech(BODY_LOST_TTS_TEXT, 'BODY_LOST');
+      void playLocalMp3(BODY_LOST_AUDIO, BODY_LOST_TTS_TEXT);
     } else if (controllerPhase === 'active' || controllerPhase === null) {
       lostAnnouncedRef.current = false;
     }
   }, [autoPause, controllerPhase]);
   const checkpoint = useCallback((remainingSeconds: number) => {
     remainingRef.current = remainingSeconds;
+    const pendingIntro = pendingNextIntroRef.current;
+    if (pendingIntro && pendingIntro.phaseId === phase.id && pauseRef.current === 'none' &&
+        remainingSeconds <= pendingIntro.triggerAtSeconds) {
+      pendingNextIntroRef.current = null;
+      pendingIntro.fire();
+    }
+    // 5초 카운트다운: 휴식/준비 종료 직전 남은 4·3·2·1초에 짧은 삐 × 4 (0초 운동 시작 시 높은 삐!!)
+    if ((phase.kind === 'countdown' || phase.kind === 'resting') && pauseRef.current === 'none' &&
+        remainingSeconds >= 1 && remainingSeconds <= COUNTDOWN_BEEP_START_SECONDS) {
+      const beepKey = `${phase.id}:${remainingSeconds}`;
+      if (lastCountdownBeepKeyRef.current !== beepKey) {
+        lastCountdownBeepKeyRef.current = beepKey;
+        if (remainingSeconds === COUNTDOWN_BEEP_START_SECONDS && useTtsStore.getState().isPlaying) {
+          useTtsStore.getState().stop();
+        }
+        countdownBeeperRef.current?.playTick();
+      }
+    }
     const current = serverSession.current;
     if (!owner || !current || phase.kind === 'completed') return;
     const exercise = resolveExercise(phase);
@@ -658,18 +691,22 @@ export default function WorkoutSessionScreen() {
         }
         const summary = completed.summary as { count?: number | null; holdSeconds?: number | null } | undefined;
         devLog('WorkoutSession', `set 분석 결과 (exerciseId=${activeSet.exerciseId}, routineSetId=${activeSet.routineSetId})`, completed.summary);
-        // 주 측정값만 전달: REPS = count, DURATION = floor(holdSeconds). 보조값을 다른 측정 유형 값으로 보내지 않는다
-        const isReps = activeSet.measurementType === 'REPS';
-        const setFeedback = activeSet.pipeline.getSetFeedback();
-        useTtsStore.getState().sendCoachEvent({
-          eventType: 'SET_FEEDBACK',
-          exerciseId: activeSet.exerciseId,
-          feedbackCode: setFeedback.feedbackCode,
-          ...(setFeedback.errorCounts ? { errorCounts: setFeedback.errorCounts } : {}),
-          actualReps: isReps && typeof summary?.count === 'number' ? summary.count : undefined,
-          actualDurationSeconds:
-            !isReps && typeof summary?.holdSeconds === 'number' ? Math.floor(summary.holdSeconds) : undefined,
-        });
+        // 주 측정값만 전달: REPS = count, DURATION = floor(holdSeconds). 보조값을 다른 측정 유형 값으로 보내지 않는다.
+        // 마지막 종목·마지막 세트 완료 직후에는 바로 WORKOUT_FINISH가 이어지므로 SET_FEEDBACK 중복 전송을 생략한다.
+        const upcomingPhase = nextPhase(phaseRef.current, activeRoutine);
+        if (upcomingPhase.kind !== 'completed') {
+          const isReps = activeSet.measurementType === 'REPS';
+          const setFeedback = activeSet.pipeline.getSetFeedback();
+          useTtsStore.getState().sendCoachEvent({
+            eventType: 'SET_FEEDBACK',
+            exerciseId: activeSet.exerciseId,
+            feedbackCode: setFeedback.feedbackCode,
+            ...(setFeedback.errorCounts ? { errorCounts: setFeedback.errorCounts } : {}),
+            actualReps: isReps && typeof summary?.count === 'number' ? summary.count : undefined,
+            actualDurationSeconds:
+              !isReps && typeof summary?.holdSeconds === 'number' ? Math.floor(summary.holdSeconds) : undefined,
+          });
+        }
         completePhase(finishedPhaseId);
       });
       updateQueue.current = operation.catch(async (err) => {
@@ -690,7 +727,7 @@ export default function WorkoutSessionScreen() {
         Alert.alert('세트 기록 저장 실패', '이번 세트 결과를 기기에 저장하지 못했어요. 운동 재개를 누르면 다시 저장하고, 운동 종료를 누르면 이 세트는 기록하지 않고 종료해요.');
       });
     },
-    [owner, completePhase],
+    [owner, completePhase, activeRoutine],
   );
   /** 08-3: 세트 결과를 기기에 저장하지 못해 멈춘 세트의 phase id. '운동 재개'를 누르면 같은 결과로 다시 저장한다 */
   const pendingCommitPhaseIdRef = useRef<number | null>(null);
@@ -721,13 +758,18 @@ export default function WorkoutSessionScreen() {
           routineSetId: routineSet.id,
           resultId: randomUUID(),
           isOwner: () => useAuthStore.getState().user?.id === owner,
-          // 서버 무응답이면 로컬 문구로 대체. 대체 시점에도 같은 세트를 실제 수행 중일 때만(일시정지·자동 일시정지·휴식·전환 후 생략)
-          sendCoach: (event, fallbackText) => useTtsStore.getState().sendCoachEvent(event, {
-            text: fallbackText,
-            timeoutMs: COACH_REPLY_TIMEOUT_MS,
-            canPlay: () => phaseRef.current.id === currentPhase.id && pauseRef.current === 'none' && controllerPhaseRef.current === 'active',
-          }),
-          speak: (text) => useTtsStore.getState().playSpeech(text, 'REP_FEEDBACK'),
+          // REP_FEEDBACK 임시 비활성화 시에도 poseCoaching의 세트 오류 집계(SET_FEEDBACK용)는 유지한다
+          sendCoach: (event, fallbackText) =>
+            ENABLE_REP_FEEDBACK
+              ? useTtsStore.getState().sendCoachEvent(event, {
+                  text: fallbackText,
+                  timeoutMs: COACH_REPLY_TIMEOUT_MS,
+                  canPlay: () => phaseRef.current.id === currentPhase.id && pauseRef.current === 'none' && controllerPhaseRef.current === 'active',
+                })
+              : true,
+          speak: (text) => {
+            if (ENABLE_REP_FEEDBACK) useTtsStore.getState().playSpeech(text, 'REP_FEEDBACK');
+          },
           getFeedbackMessages: () => useTtsStore.getState().feedbackMessages ?? {},
         });
         // 수동 일시정지 중 생성(이어하기·재시도)되면 같은 상태로 맞춘다: 정지 중이면 manually_paused, 재개 중이면 resume 경로
@@ -930,7 +972,7 @@ export default function WorkoutSessionScreen() {
     if (!completionPromise.current) completionPromise.current = (async () => {
       if (serverSession.current?.session.status !== 'COMPLETED') {
         await updateServerStatus('COMPLETED');
-        useTtsStore.getState().sendCoachEvent({ eventType: 'WORKOUT_FINISH' });
+        void playLocalMp3(WORKOUT_FINISH_AUDIO, WORKOUT_FINISH_TTS_TEXT);
       }
       const current = serverSession.current;
       if (!owner || !current || useAuthStore.getState().user?.id !== owner) throw new Error('운동 세션을 찾지 못했어요.');
@@ -1083,13 +1125,14 @@ export default function WorkoutSessionScreen() {
     );
   };
 
-  const duration = resumeRemainingSeconds !== null && phase.id === 0
-    ? resumeRemainingSeconds : phaseDurationSeconds(phase, activeRoutine);
+  const duration = phase.id === 0 && phase.kind === 'countdown'
+    ? START_COUNTDOWN_SECONDS : phaseDurationSeconds(phase, activeRoutine);
 
   return (
     <>
       {/* 운동 완료 화면은 밝은 배경 */}
       <StatusBar style={sessionReady && phase.kind !== 'completed' ? 'light' : 'dark'} />
+      {phase.kind !== 'completed' && <SessionKeepAwake />}
       {!sessionReady ? (
         <View style={[styles.screen, { paddingTop: insets.top + 30, paddingHorizontal: 20 }]}>
           <Text>{sessionError ?? '운동 세션을 준비하고 있어요.'}</Text>
