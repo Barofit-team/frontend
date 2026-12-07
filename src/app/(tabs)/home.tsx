@@ -1,5 +1,5 @@
 import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -47,6 +47,7 @@ import type {
 } from '@/types/weeklyPlan';
 
 export default function HomeScreen() {
+  const isFocused = useIsFocused();
   const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
   const owner = useAuthStore((s) => s.user?.id);
   const nickname = useAuthStore((s) => s.user?.nickname) || '사용자';
@@ -266,7 +267,9 @@ export default function HomeScreen() {
                 ? { durationMinutes: recommendation.durationMinutes, calories: recommendation.calories }
                 : null,
         );
-      setPickerOpen(false);
+      // Keep the catalogue open behind details, hidden while home is unfocused.
+      // Edited routines and the home recommendation return directly to home.
+      setPickerOpen(request.kind === 'catalog');
       router.push('/today-routine', { dangerouslySingular: true });
     } catch (e) {
       Alert.alert(
@@ -409,7 +412,7 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
       <RoutinePickerSheet
-        visible={pickerOpen}
+        visible={pickerOpen && isFocused}
         routines={availableRoutines}
         loading={isLoading && !hasLoaded}
         busy={opening}
