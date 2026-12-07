@@ -32,6 +32,7 @@ import { initCrossPlatformAlarm } from '@/services/inactivityAlarmService';
 import { updateMyProfile } from '@/services/onboardingService';
 import { getReportCalendar } from '@/services/reportService';
 import { tokenStorage } from '@/services/tokenStorage';
+import { showWeeklyGoalChanged, syncWeeklyGoal } from '@/services/weeklyGoalSync';
 import { useAppSettingsStore } from '@/stores/useAppSettingsStore';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useOnboardingStore } from '@/stores/useOnboardingStore';
@@ -261,6 +262,7 @@ export default function ProfileScreen() {
   >(['NONE']);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const weeklyGoalSyncFailed = useRef(false);
   const [focusedInput, setFocusedInput] = useState<'nickname' | 'birthDate' | 'heightCm' | 'weightCm' | null>(null);
   const weightInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [isWithdrawing, setIsWithdrawing] = useState<boolean>(false);
@@ -428,23 +430,26 @@ export default function ProfileScreen() {
       setSaveError(result.error);
       return;
     }
-    if (!result.request) {
+    // 값이 같아도 앞선 목표 동기화가 실패했다면 다시 전달합니다
+    const retryGoalSync = activeField === 'weeklyWorkoutDays' && weeklyGoalSyncFailed.current;
+    if (!result.request && !retryGoalSync) {
       closeModal();
       return;
     }
 
     const accessToken = await tokenStorage.getAccessToken();
     if (!accessToken) {
-      applyLocally(result.request);
+      if (result.request) applyLocally(result.request);
       closeModal();
+      if (result.request?.weeklyWorkoutDays) showWeeklyGoalChanged();
       return;
     }
 
     setIsSaving(true);
     setSaveError(null);
     try {
-      const me = await updateMyProfile(result.request);
-      applyMeResponse(me);
+      if (result.request) applyMeResponse(await updateMyProfile(result.request));
+      if (activeField === 'weeklyWorkoutDays') weeklyGoalSyncFailed.current = !(await syncWeeklyGoal());
       setActiveField(null);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'PROFILE_NOT_ONBOARDED') {
