@@ -1,3 +1,4 @@
+import { ExerciseGuideSheet } from '@/components/home/ExerciseGuideSheet';
 import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -94,6 +95,7 @@ export default function TodayRoutineScreen() {
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<RoutineExerciseDetail | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [guidesVisible, setGuidesVisible] = useState(false);
   const savingLock = useRef(false);
   const dirty = Boolean(
     source &&
@@ -268,9 +270,7 @@ export default function TodayRoutineScreen() {
     }
     try {
       await persist(draft);
-      setLeaving(true);
-      disableRemovalPrevention();
-      router.push('/exercise-guides', { dangerouslySingular: true });
+      setGuidesVisible(true);
     } catch (e) {
       showError(e);
     }
@@ -594,6 +594,18 @@ export default function TodayRoutineScreen() {
             } catch (e) {
               showError(e);
             }
+          }}
+        />
+      )}
+      {guidesVisible && draft && (
+        <ExerciseGuideSheet
+          routine={draft}
+          onClose={() => setGuidesVisible(false)}
+          onConfirm={() => {
+            setGuidesVisible(false);
+            setLeaving(true);
+            disableRemovalPrevention();
+            router.push('/workout-preparation', { dangerouslySingular: true });
           }}
         />
       )}

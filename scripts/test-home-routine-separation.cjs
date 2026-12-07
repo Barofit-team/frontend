@@ -107,12 +107,13 @@ test('corrupt local storage reports an error rather than silently erasing saved 
 });
 
 // Render the actual home screen with read-only hook fixtures, then exercise its card callbacks.
-function renderHome({ assigned, edited = [], session = null, rec = recommendation, completed = false, completedRecord = null, stopFails = false } = {}) {
+function renderHome({ assigned, edited = [], session = null, rec = recommendation, completed = false, completedRecord = null, stopFails = false, focused = true, pickerOpen = false } = {}) {
   const React = require('react');
   const current = { user: { id: 'viewer' } };
   const captured = [];
+  const pickerChanges = [];
   const plan = assigned ? { date: '2026-11-30', routineSnapshot: assigned, title: assigned.name, exerciseCount: 99, durationMinutes: 99, calories: 999 } : null;
-  const state = [null, completed, false, session, false, false, false,
+  const state = [null, completed, false, session, false, pickerOpen, false,
     { scope: 'viewer:2026-11-30', items: edited.map(r => ({ sourceId: r.templateId ?? r.id, routine: r })), error: false },
     { scope: 'viewer:2026-11-30', record: completedRecord, error: false }];
   let index = 0;
@@ -122,11 +123,11 @@ function renderHome({ assigned, edited = [], session = null, rec = recommendatio
     error: null, recommendationError: null, setSelectedDate() {}, loadWeeklyPlan() {} });
   const mocks = {
     react: { __esModule: true, default: React, useCallback: f => f, useEffect() {}, useRef: current => ({ current }),
-      useState: initial => [state[index++] ?? (typeof initial === 'function' ? initial() : initial), () => {}] },
+      useState: initial => { const slot = index++; return [state[slot] ?? (typeof initial === 'function' ? initial() : initial), value => { if (slot === 5) pickerChanges.push(value); }]; } },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': { ActivityIndicator: 'ActivityIndicator', Alert: { alert() {} }, Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View', StyleSheet: { create: s => s } },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-    'expo-router': { router: { push: (...args) => captured.push(['push', ...args]) }, useFocusEffect() {} },
+    'expo-router': { router: { push: (...args) => captured.push(['push', ...args]) }, useFocusEffect() {}, useIsFocused: () => focused },
     'expo-status-bar': { StatusBar: 'StatusBar' },
     'expo-font': { useFonts: () => [true] },
     '@/hooks/useTodayDate': { useTodayDate: () => '2026-11-30' },
@@ -162,7 +163,7 @@ function renderHome({ assigned, edited = [], session = null, rec = recommendatio
     return Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
   }
   const all = nodes(tree);
-  return { main: all.find(n => n.type === 'RecommendationCard').props,
+  return { picker: all.find(n => n.type === 'RoutinePickerSheet').props, pickerChanges, main: all.find(n => n.type === 'RecommendationCard').props,
     stop:all.find(n=>n.type==='StopWorkoutSheet').props,browse: all.find(n => n.type === 'RoutineBrowseSection').props, captured };
 }
 
@@ -237,6 +238,7 @@ function routineEntryHarness({ owner, source, draft, failSave = false }) {
   const env = {
     owner, source, draft, date: day.date, today: day.date, origin: 'selected', expectedId: null,
     loading: false, error: null, savedWorkout: null, savingLock: { current: false },
+    setGuidesVisible: visible => { if (visible) events.push('guides'); },
     setSaving() {}, setServerDay() {}, setDraft() {}, setExpectedId() {}, setLeaving() {}, disableRemovalPrevention() {},
     editableRoutine: editing.editableRoutine,
     saveDailyRoutine: async () => { events.push('server-save'); if (failSave) throw Error('server rejected'); return day; },
@@ -264,7 +266,7 @@ test('actual save/start: an edit is remembered after server success, before ente
   const draft = { ...source, exercises: source.exercises.map(e => ({ ...e, sets: e.sets.map(s => ({ ...s, targetReps: 20 })) })) };
   const flow = routineEntryHarness({ owner: 'flow-owner', source, draft });
   await flow.startSelectedRoutine();
-  assert.deepEqual(flow.events, ['server-save', 'remember', 'preparation']);
+  assert.deepEqual(flow.events, ['server-save', 'remember', 'guides']);
   const saved = await api.loadEditedRoutines('flow-owner', '2026-11-30', flow.result);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].metrics.calories, 50);
@@ -330,4 +332,16 @@ test('replacement stop failure or session change prevents new workout',async()=>
 });
 test('same routine resumes without replacement confirmation',async()=>{
  const f=replacementHarness({same:true});await f.start();assert.deepEqual(f.events,['availability','start-new']);
+});
+
+test('catalog details retain the picker; saved details return to home; unfocused picker stays hidden', async () => {
+  const home = renderHome();
+  await home.picker.onSelect({ id: 'catalog', routineSnapshot: routine('catalog') });
+  assert.deepEqual(home.pickerChanges, [true]);
+  assert.equal(renderHome({ pickerOpen: true, focused: false }).picker.visible, false);
+  assert.equal(renderHome({ pickerOpen: true, focused: true }).picker.visible, true);
+  const saved = routine('saved-custom', 'custom');
+  const edited = renderHome({ edited: [saved] });
+  await edited.browse.onOpen(saved);
+  assert.deepEqual(edited.pickerChanges, [false]);
 });
