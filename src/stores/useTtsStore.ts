@@ -129,13 +129,27 @@ const getDefaultWsUrl = () => {
   return `${wsBase}/ws/coaching`;
 };
 
+function sanitizeFeedbackMessages(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [code, text] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof text === 'string' && text.trim().length > 0 && /^[A-Z][A-Z0-9_]{1,49}$/.test(code)) {
+      result[code] = text.trim();
+    }
+  }
+  return result;
+}
+
 interface TtsState {
   socketStatus: SocketConnectionStatus;
   wsUrl: string;
   isPlaying: boolean;
   currentText: string;
   lastMessage: CoachMessage | null;
+  /** 서버 AUTH_OK에서 내려준 오류 코드 -> 기본 교정 문구 맵(단일 원본은 서버) */
+  feedbackMessages: Record<string, string>;
 
+  setFeedbackMessages: (messages: Record<string, string>) => void;
   connectWebSocket: (customUrl?: string, auth?: CoachingAuthentication) => void;
   /** fallback: 전송 성공 후 서버 무응답이면 로컬 대체. 대체 시점 이후 도착한 같은 요청의 응답은 버린다 */
   sendCoachEvent: (event: CoachingEvent, fallback?: CoachReplyFallback) => boolean;
@@ -161,6 +175,9 @@ export const useTtsStore = create<TtsState>((set, get) => ({
   isPlaying: false,
   currentText: '',
   lastMessage: null,
+  feedbackMessages: {},
+
+  setFeedbackMessages: (messages) => set({ feedbackMessages: sanitizeFeedbackMessages(messages) }),
 
   // 1. 운동 시작 시 웹소켓 연결 및 백엔드 오디오 수신 리스닝
   connectWebSocket: (customUrl?: string, auth?: CoachingAuthentication) => {
@@ -200,7 +217,14 @@ export const useTtsStore = create<TtsState>((set, get) => ({
           const payload = JSON.parse(raw) as BackendCoachingPayload;
           if (payload.type === 'AUTH_OK') {
             devLog('WS', 'AUTH_OK (connected)');
-            if (wsInstance === ws) set({ socketStatus: 'connected' });
+            const feedbackMessages = sanitizeFeedbackMessages(payload.feedbackMessages);
+            if (wsInstance === ws) {
+              set(
+                Object.keys(feedbackMessages).length > 0
+                  ? { socketStatus: 'connected', feedbackMessages }
+                  : { socketStatus: 'connected' },
+              );
+            }
             return;
           }
           devLog('WS', `← ${payload.type ?? 'UNKNOWN'}`, payload);

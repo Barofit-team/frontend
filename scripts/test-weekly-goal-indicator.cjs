@@ -17,7 +17,8 @@ function load(relative) {
     module, exports: module.exports,
     require(id) {
       if (id.endsWith('/ReportCompletionCount')) return {ReportCompletionCount: 'ReportCompletionCount'};
-      if (id === 'react-native') return { View: 'View', Text: 'Text', StyleSheet: { create: styles => styles } };
+      if (id === 'expo-router') return { router: { push() {} } };
+      if (id === 'react-native') return { Pressable: 'Pressable', View: 'View', Text: 'Text', StyleSheet: { create: styles => styles } };
       if (id === 'expo-image') return { Image: 'Image' };
       if (id === 'expo-font') return { useFonts: () => [true] };
       if (id.startsWith('@/assets/')) return id;
@@ -49,7 +50,7 @@ function render(goal, done, total, streak) {
 }
 function hasAsset(all, name) { return all.some(n => n.props?.source?.endsWith?.('/' + name + '.svg')); }
 
-for (const goal of [2, 3, 4, 5, 7]) {
+for (const goal of [2, 3, 4, 5, 6, 7]) {
   test(`goal ${goal}: every existing activation threshold maps to the same filled slots`, () => {
     for (let done = 0; done <= goal; done++) {
       const { tree, all } = render(goal, done, 12, 6);
@@ -91,7 +92,7 @@ test('zero goal never shows an achievement; excess completions keep the supplied
 
 
 test('report variant preserves server counts and connects the fill to its flame for every goal', () => {
-  for (const weeklyGoal of [2, 3, 4, 5, 7]) for(let goalProgress = 0; goalProgress <= weeklyGoal; goalProgress++) {
+  for (const weeklyGoal of [2, 3, 4, 5, 6, 7]) for(let goalProgress = 0; goalProgress <= weeklyGoal; goalProgress++) {
     const tree = WeeklyGoalIndicator({variant:'report', progress:{weeklyGoal,goalProgress,completedCount:9,streakWeeks:2,completedDates:[]}});
     const all = nodes(tree);
     assert.ok(text(tree).includes('이번 주 '));

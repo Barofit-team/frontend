@@ -270,7 +270,7 @@ export default function TodayRoutineScreen() {
       await persist(draft);
       setLeaving(true);
       disableRemovalPrevention();
-      router.push('/workout-preparation', { dangerouslySingular: true });
+      router.push('/exercise-guides', { dangerouslySingular: true });
     } catch (e) {
       showError(e);
     }

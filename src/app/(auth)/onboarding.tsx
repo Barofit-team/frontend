@@ -54,10 +54,10 @@ const GOAL_OPTIONS: { value: ExerciseGoal; label: string }[] = [
 ];
 
 const FREQUENCY_OPTIONS: { value: WeeklyWorkoutDays; label: string }[] = [
-  { value: 2, label: '2회' },
   { value: 3, label: '3회' },
   { value: 4, label: '4회' },
   { value: 5, label: '5회' },
+  { value: 6, label: '6회' },
 ];
 
 const EXPERIENCE_OPTIONS: {

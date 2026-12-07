@@ -118,8 +118,9 @@ function buildExerciseAnalyzer(routineExerciseId: string, measurementType: unkno
 export function createPosePipeline(options: {
   analyzer: PoseAnalyzer; owner: string; sessionId: string; routineSetId: string; resultId: string;
   isOwner: () => boolean; sendCoach: (event: CoachingEvent, fallbackText: string) => boolean; speak: (text: string) => void;
+  getFeedbackMessages?: () => Record<string, string>;
 }) {
-  const coach = createPoseCoach(options.sendCoach, options.speak);
+  const coach = createPoseCoach(options.sendCoach, options.speak, Date.now, 10000, options.getFeedbackMessages);
   const controller = observeAnalyzer(() => new ExerciseSessionController({
     analyzer: options.analyzer as unknown as ConstructorParameters<typeof ExerciseSessionController>[0]['analyzer'],
   }));
@@ -151,6 +152,7 @@ export function createPosePipeline(options: {
     /** 수동 일시정지 해제. Controller는 재인식 안정화 → 5초 countdown → active 순서로만 측정을 재개한다 */
     resume(): SessionState { return controller.resume(); },
     state(): SessionState { return controller.getState(); },
+    getSetFeedback() { return coach.getSetFeedback(); },
     async finish() {
       if (!result) {
         result = (observeAnalyzer(() => controller.finish()) as Completed[]).find(event => event.type === 'set.completed') ?? null;

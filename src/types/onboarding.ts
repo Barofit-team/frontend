@@ -16,7 +16,7 @@ export type ExerciseGoal =
 export type WorkoutGoal = ExerciseGoal;
 
 /** 희망 주간 운동 빈도 (주 2~6회) */
-export type WeeklyWorkoutDays = 2 | 3 | 4 | 5 | 6;
+export type WeeklyWorkoutDays = 3 | 4 | 5 | 6;
 
 /** 운동 경험 수준 (NOVICE 외에는 루틴 난이도 Difficulty와 동일) */
 export type ExperienceLevel =

@@ -1,7 +1,7 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import { useFonts } from 'expo-font';
 import { DesignFonts } from '@/constants/designTokens';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MonthlyWorkoutStatusMap, WorkoutDayStatus } from '@/types/workoutRecord';
 
@@ -16,7 +16,14 @@ interface MonthlyCalendarProps {
   /** 'YYYY-MM-DD' — 이후 날짜는 흐린 글자로 표시 */
   todayKey: string;
   onSelectDate: (dateKey: string) => void;
+  /** 좌우 스와이프로 월 이동. -1: 이전 달(오른쪽 스와이프), 1: 다음 달(왼쪽 스와이프) */
+  onSwipeMonth?: (direction: 1 | -1) => void;
 }
+
+const SWIPE_DISTANCE_THRESHOLD = 40;
+/** 세로 스크롤(FlatList)과 구분하기 위한 최소 가로 이동량·가로/세로 비율 */
+const SWIPE_ACTIVATION_DISTANCE = 16;
+const SWIPE_ACTIVATION_RATIO = 1.5;
 
 const DAY_SIZE = 44;
 
@@ -50,13 +57,27 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
   selectedDate,
   todayKey,
   onSelectDate,
+  onSwipeMonth,
 }: MonthlyCalendarProps) {
   const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
   const semi = fontsLoaded ? styles.semibold : undefined;
   const weeks = buildMonthGrid(yearMonth);
 
+  const panResponder = useRef(
+    PanResponder.create({
+      // 가로로 충분히 움직였을 때만 가져가, 목록의 세로 스크롤을 막지 않는다
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dx) > SWIPE_ACTIVATION_DISTANCE &&
+        Math.abs(gesture.dx) > Math.abs(gesture.dy) * SWIPE_ACTIVATION_RATIO,
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dx <= -SWIPE_DISTANCE_THRESHOLD) onSwipeMonth?.(1);
+        else if (gesture.dx >= SWIPE_DISTANCE_THRESHOLD) onSwipeMonth?.(-1);
+      },
+    })
+  ).current;
+
   return (
-    <View>
+    <View {...(onSwipeMonth ? panResponder.panHandlers : null)}>
       <View style={styles.row}>
         {WEEKDAY_LABELS.map((label) => (
           <View key={label} style={styles.cell}>

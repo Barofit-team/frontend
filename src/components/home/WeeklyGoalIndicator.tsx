@@ -1,7 +1,8 @@
 import { ReportCompletionCount } from '@/components/workout-result/ReportCompletionCount';
 import { Image } from 'expo-image';
 import { useFonts } from 'expo-font';
-import { StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DesignFonts, WeeklyGoalColors as Colors } from '@/constants/designTokens';
 import type { WeeklyGoalProgress } from '@/types/routine';
@@ -67,7 +68,7 @@ export function WeeklyGoalIndicator({ progress, variant = 'home' }: { progress: 
           ) : <View style={styles.placeholder} />}
         </View>
       </View>
-      {variant === 'home' && <View style={[styles.streak, achieved && styles.streakAchieved]}>
+      {variant === 'home' && <Pressable accessibilityRole="button" accessibilityLabel="주간 달성 내역 보기" onPress={() => router.push('/weekly-achievements')} style={[styles.streak, achieved && styles.streakAchieved]}>
         <Image
           source={achieved ? icons.streakAchieved : icons.streakIdle}
           style={styles.streakIcon}
@@ -77,7 +78,7 @@ export function WeeklyGoalIndicator({ progress, variant = 'home' }: { progress: 
         <Text style={[styles.streakText, font, achieved && styles.streakTextAchieved]}>
           {progress?.streakWeeks == null ? '—주 연속' : `${progress.streakWeeks}주 연속`}
         </Text>
-      </View>}
+      </Pressable>}
     </View>
   );
 }
