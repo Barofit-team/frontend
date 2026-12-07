@@ -35,6 +35,7 @@ import {
   defaultSelectedDateOf,
   formatMonthDay,
   formatYearMonth,
+  isSameYearMonth,
   yearMonthOf,
   type YearMonth,
 } from '@/components/workout-records/calendar';
@@ -109,6 +110,10 @@ export default function MonthlyWorkoutRecordsScreen() {
     [today]
   );
 
+  // 오늘 버튼: 보고 있는 월이 오늘이 있는 달이 아니거나, 그 달이어도 오늘이 아닌 날짜를 보고 있을 때만 노출
+  const isOnToday = isSameYearMonth(yearMonth, yearMonthOf(today)) && selectedDate === todayKey;
+  const goToToday = useCallback(() => changeMonth(yearMonthOf(today)), [changeMonth, today]);
+
   const handlePressReport = useCallback((record: DailyWorkoutRecord) => {
     // 미실행 계획은 운동 세션이 없어 리포트가 없습니다 (임의 sessionId로 이동하지 않음)
     if (!record.sessionId) {
@@ -141,6 +146,16 @@ export default function MonthlyWorkoutRecordsScreen() {
             <Text style={[styles.monthLabel, semi]}>{formatYearMonth(yearMonth)}</Text>
           </Pressable>
           <View style={styles.monthControls}>
+          {!isOnToday && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="오늘로 돌아가기"
+              hitSlop={8}
+              onPress={goToToday}
+              style={({ pressed }) => [styles.todayButton, pressed && styles.pressed]}>
+              <Text style={[styles.todayButtonText, semi]}>오늘</Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="이전 달"
@@ -168,24 +183,23 @@ export default function MonthlyWorkoutRecordsScreen() {
           selectedDate={selectedDate}
           todayKey={todayKey}
           onSelectDate={setSelectedDate}
+          onSwipeMonth={(direction) => changeMonth(addMonths(yearMonth, direction))}
         />
 
-        {isCalendarLoading && !calendarError ? (
-          <ActivityIndicator
-            style={styles.calendarLoading}
-            color={RecordColors.textSecondary}
-            accessibilityLabel="운동 달력을 불러오는 중"
-          />
-        ) : null}
-        {calendarError ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={retryCalendar}
-            hitSlop={8}
-            style={styles.calendarError}>
-            <Text style={styles.retryText}>{calendarError} 다시 시도</Text>
-          </Pressable>
-        ) : null}
+        {/* 탭 재진입 때마다 재조회하며 로딩/오류가 나타났다 사라지는데, 높이를 고정해 그 아래
+            내용이 들썩이지 않게 한다 */}
+        <View style={styles.calendarStatus}>
+          {isCalendarLoading && !calendarError ? (
+            <ActivityIndicator
+              color={RecordColors.textSecondary}
+              accessibilityLabel="운동 달력을 불러오는 중"
+            />
+          ) : calendarError ? (
+            <Pressable accessibilityRole="button" onPress={retryCalendar} hitSlop={8}>
+              <Text style={styles.retryText}>{calendarError} 다시 시도</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.sectionHeading}>
@@ -305,6 +319,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   flip: { transform: [{ rotate: '180deg' }] },
+  todayButton: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    backgroundColor: RecordColors.section,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayButtonText: { fontSize: 13, lineHeight: 18, letterSpacing: -0.26, color: RecordColors.text },
   monthLabel: {
     fontSize: 24,
     lineHeight: 32,
@@ -336,8 +359,7 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 13, fontWeight: '600', color: RecordColors.text, textDecorationLine: 'underline' },
   loading: { marginVertical: 20 },
   footer: { marginTop: 16, alignSelf: 'center' },
-  calendarError: { marginTop: 12, alignSelf: 'center' },
-  calendarLoading: { marginTop: 12 },
+  calendarStatus: { marginTop: 12, minHeight: 20, alignItems: 'center', justifyContent: 'center' },
   footerText: { fontSize: 12, color: RecordColors.textSecondary },
   pressed: { opacity: 0.6 },
 });

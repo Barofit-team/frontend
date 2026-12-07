@@ -77,22 +77,35 @@ export default function HomeScreen() {
   const [scrollSize, setScrollSize] = useState({ viewport: 0, content: 0 });
   const today = useTodayDate();
   const previousToday = useRef(today);
+  // 날짜가 실제로 바뀔 때만 하루 단위 상태(오늘 완료 여부 등)를 초기화한다. 탭 포커스마다 초기화하면
+  // 재조회가 끝나기 전까지 화면이 "빈 상태"로 깜빡인다 (아래 useFocusEffect 참고).
   useEffect(() => {
     if (previousToday.current !== today) {
       previousToday.current = today;
       setSelectedDate(today);
+      setDailyDone(false);
+      setLocalSnapshot(null);
+      setLocalError(false);
     }
   }, [today, setSelectedDate]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void loadWeeklyPlan();
+  // 계정이 바뀔 때만 이전 사용자의 값이 섞이지 않게 초기화한다 (날짜와 같은 이유로 포커스마다는 하지 않음).
+  const previousOwner = useRef(owner);
+  useEffect(() => {
+    if (previousOwner.current !== owner) {
+      previousOwner.current = owner;
       setProgress(null);
       setDailyDone(false);
       setProgressError(false);
       setLocalSnapshot(null);
       setLocalError(false);
+    }
+  }, [owner]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadWeeklyPlan();
       if (owner) {
         void hasCompletedWorkout(owner, today).then(done => {
           if (active && useAuthStore.getState().user?.id === owner) setDailyDone(previous => previous || Boolean(done));
@@ -107,8 +120,10 @@ export default function HomeScreen() {
           .catch(() => {})
           .then(() => getWeeklyGoalProgress(toIsoDateString(getMondayOfWeek(new Date()))))
           .then((result) => {
-            if (active && useAuthStore.getState().user?.id === owner)
+            if (active && useAuthStore.getState().user?.id === owner) {
               setProgress(result);
+              setProgressError(false);
+            }
           })
           .catch(() => {
             if (active) setProgressError(true);
@@ -127,6 +142,7 @@ export default function HomeScreen() {
               useWorkoutDraftStore.getState().clearDraft();
               setLocalSnapshot(null);
             }
+            setLocalError(false);
             void flushWorkoutQueue(owner, () => useAuthStore.getState().user?.id === owner).catch(() => {});
           })
           .catch(() => {
@@ -183,7 +199,9 @@ export default function HomeScreen() {
   useFocusEffect(useCallback(() => {
     let active = true;
     if (!owner || !dayCompleted) return;
-    setCompletedRecordState({ scope: completedScope, record: null, error: false });
+    // scope가 completedScope와 다를 때는 completedRecord가 이미 null로 계산되므로(위 참고),
+    // 여기서 먼저 비워두지 않아도 된다 — 비워두면 같은 날짜를 보던 중 재조회할 때마다 카드가
+    // 깜빡인다. 응답이 오면 그 결과로만 갱신한다.
     void fetchDailyWorkoutRecords(selectedDate, 0, 100)
       .then(page => {
         if (active && useAuthStore.getState().user?.id === owner)

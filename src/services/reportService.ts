@@ -94,9 +94,15 @@ export function getExerciseScoreHistory(exerciseId: string, limit = 3): Promise<
   );
 }
 
-/** GET /recent-scores — 이번 주 운동 횟수 및 최근 세션 점수 추이(최신순). limit: 1~30 */
-export function getReportRecentScores(limit = 5): Promise<ReportRecentScoreTrend> {
-  return apiFetch<ReportRecentScoreTrend>(`${BASE_PATH}/recent-scores?limit=${limit}`, { auth: true });
+/**
+ * GET /recent-scores — 이번 주 운동 횟수 및 최근 세션 점수 추이(최신순). limit: 1~30
+ *  - asOfDate: 과거 리포트(record 탭에서 연 경우)를 볼 때, 그 리포트 이후에 생성된 기록이
+ *    비교 그래프에 끼어들지 않도록 기준 날짜(그 날짜 끝까지만 조회)를 넘긴다. 생략하면 지금
+ *    시점 기준 최신(방금 완료한 운동 직후 등).
+ */
+export function getReportRecentScores(limit = 5, asOfDate?: string | null): Promise<ReportRecentScoreTrend> {
+  const query = asOfDate ? `limit=${limit}&asOfDate=${encodeURIComponent(asOfDate)}` : `limit=${limit}`;
+  return apiFetch<ReportRecentScoreTrend>(`${BASE_PATH}/recent-scores?${query}`, { auth: true });
 }
 
 /** GET /daily — 하루(KST) 동안 업로드된 AI 세트 결과 집계. date: 'YYYY-MM-DD'. 결과가 없으면 모든 값 0 */
