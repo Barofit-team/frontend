@@ -11,8 +11,15 @@ function load(file, deps = {}) {
 }
 (async () => {
   const { createPoseCoach } = load('poseCoaching.ts');
+  const SERVER_MESSAGES = {
+    HIP_DROP: '골반이 내려가지 않도록 몸통을 곧게 유지해 주세요.',
+    HIP_RAISE: '골반이 너무 올라가지 않게 몸을 일직선으로 맞춰 주세요.',
+    HIP_HIGH: '골반이 너무 올라가지 않게 몸을 일직선으로 맞춰 주세요.',
+    SQUAT_SHALLOW: '가능한 범위에서 조금 더 깊게 움직여 주세요.',
+    TRUNK_LEAN: '상체가 앞으로 쏠렸어요. 가슴을 펴고 균형을 잡아 주세요.',
+  };
   let time = 1000, events = [], speech = [], fallbacks = [], connected = true;
-  const coach = createPoseCoach((event, fallbackText) => { events.push(event); fallbacks.push(fallbackText); return connected; }, text => speech.push(text), () => time, 10000);
+  const coach = createPoseCoach((event, fallbackText) => { events.push(event); fallbacks.push(fallbackText); return connected; }, text => speech.push(text), () => time, 10000, () => SERVER_MESSAGES);
   const base = { type: 'frame.result', exercise: 'pushup', ignored: false, tracking: 'tracking', currentCodes: ['HIP_DROP'], lastRepetition: null };
   coach.process({ ...base, ignored: true }); coach.process({ ...base, tracking: 'tracking_unavailable' });
   assert.equal(events.length, 0);
@@ -23,6 +30,18 @@ function load(file, deps = {}) {
   assert.equal(speech.length, 0);
   time += 10000; connected = false; coach.process(base); assert.equal(speech.length, 1);
   time += 10000; coach.process({ ...base, currentCodes: ['UNKNOWN_CODE'] }); assert.equal(events.length, 2);
+  // 확장된 전 종목 AI 코드 매핑 + 세트 누적 오류 요약(최빈 대표 코드 + 다중 errorCounts)
+  connected = true;
+  const multi = createPoseCoach((event) => { events.push(event); return true; }, () => {}, () => time, 10000, () => SERVER_MESSAGES);
+  assert.deepEqual(multi.getSetFeedback(), { feedbackCode: 'GOOD_FORM' });
+  time += 10000;
+  multi.process({ ...base, exercise: 'squat', currentCodes: ['TRUNK_LEAN'], lastRepetition: { number: 1, codes: ['SQUAT_SHALLOW'] } });
+  multi.process({ ...base, exercise: 'squat', currentCodes: ['TRUNK_LEAN'], lastRepetition: { number: 2, codes: ['SQUAT_SHALLOW'] } });
+  multi.process({ ...base, exercise: 'plank', currentCodes: ['HIP_HIGH'], lastRepetition: null });
+  assert.deepEqual(multi.getSetFeedback(), {
+    feedbackCode: 'SQUAT_SHALLOW',
+    errorCounts: { SQUAT_SHALLOW: 2, HIP_RAISE: 1, TRUNK_LEAN: 1 },
+  });
   // 07-A 이후 계약: 파이프라인 = ExerciseSessionController 1개 + 분석기 1개. 분석기는 Controller만 호출한다(프레임당 측정 1회)
   const pose = require(path.join(__dirname, '../node_modules/@barofit/pose/runtime/index.js'));
   let queued = [], pauses = [], finishes = 0, analyzerFrames = 0;
