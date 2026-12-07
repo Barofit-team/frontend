@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { StyleSheet } from 'react-native';
 
 const sources = {
+  usage: require('@/assets/images/chat/usage.svg'),
   history: require('@/assets/images/chat/history.svg'),
   back: require('@/assets/images/chat/back.svg'),
   close: require('@/assets/images/chat/close.svg'),
