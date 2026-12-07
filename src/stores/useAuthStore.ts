@@ -1,3 +1,4 @@
+import { unregisterEngagementPush } from '@/services/pushDeviceRegistry';
 import { router } from 'expo-router';
 import { create } from 'zustand';
 
@@ -164,6 +165,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     })),
 
   logout: async () => {
+    await unregisterEngagementPush();
     const refreshToken = await tokenStorage.getRefreshToken();
     try {
       if (refreshToken) {
@@ -183,6 +185,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   withdraw: async () => {
+    await unregisterEngagementPush();
     const accessToken = await tokenStorage.getAccessToken();
     if (accessToken) {
       await withdrawMyAccount();

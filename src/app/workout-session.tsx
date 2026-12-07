@@ -1,3 +1,4 @@
+import { getEngagement } from '@/services/engagementService';
 /** 서버 운동 세션과 코칭 연결 화면. AI 측정 결과 연동 전에는 세트 완료를 추정하지 않습니다. */
 import { SESSION_CONFIG, type PoseFrame, type SessionPhase as ControllerPhase, type SessionState as ControllerState } from '@barofit/pose';
 import { randomUUID } from 'expo-crypto';
@@ -923,6 +924,11 @@ export default function WorkoutSessionScreen() {
       if (cancelled || useAuthStore.getState().user?.id !== owner) return;
       completedResult.current = value;
       setCompletionStatus(!value.hasResult ? 'empty' : value.uploaded ? 'ready' : 'pending');
+      if (value.uploaded && value.hasResult) void getEngagement().then(state => {
+        if (cancelled || useAuthStore.getState().user?.id !== owner || !state.celebrations[0]) return;
+        const notice = state.celebrations[0];
+        router.push({ pathname: '/engagement-celebration', params: { id: notice.id, kind: notice.kind } });
+      }).catch(() => {});
     }).catch(() => {
       if (!cancelled) { completionPromise.current = null; setCompletionStatus('error'); }
     });
@@ -946,6 +952,7 @@ export default function WorkoutSessionScreen() {
       if (useAuthStore.getState().user?.id !== owner) return;
       useWorkoutResultStore.getState().openApiSession(result.sessionId, 'workout', result.reportDate);
       router.replace('/workout-result');
+
     } catch {
       exitingRef.current = false;
       setCompletionStatus('pending');
