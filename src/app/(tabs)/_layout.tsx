@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Image } from 'expo-image';
@@ -26,6 +26,10 @@ const TAB_CONFIG: Record<
   record: {
     label: '기록',
     renderIcon: (color) => <Image source={require('@/assets/images/home/navigation/record.svg')} style={styles.icon} tintColor={color} contentFit="contain" accessible={false} />,
+  },
+  chat: {
+    label: '대화',
+    renderIcon: (color) => <View style={styles.icon}><Image source={require('@/assets/images/chat/rofi.svg')} style={{ width: 16, height: 19, marginLeft: 4, marginTop: 2 }} tintColor={color} contentFit="contain" accessible={false} /></View>,
   },
   profile: {
     label: '나',
@@ -53,6 +57,12 @@ function FloatingTabBar({
   navigateToTab,
 }: TabBarProps) {
   const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
   const [layouts, setLayouts] = useState<Record<string, { x: number; y: number; width: number; height: number }>>({});
   const reduceMotion = useReducedMotion();
@@ -80,6 +90,8 @@ function FloatingTabBar({
     animation.start();
     return () => animation.stop();
   }, [focusedLayout, reduceMotion, translateX]);
+
+  if (keyboardVisible && state.routes[state.index]?.name === 'chat') return null;
 
   return (
     <View
@@ -199,6 +211,7 @@ export default function TabsLayout() {
         },
       }}>
       <Tabs.Screen name="home" options={{ title: '홈' }} />
+      <Tabs.Screen name="chat" options={{ title: '대화' }} />
       <Tabs.Screen name="record" options={{ title: '기록' }} />
       <Tabs.Screen name="workout" options={{ href: null }} />
       <Tabs.Screen name="profile" options={{ title: '나' }} />
@@ -217,7 +230,7 @@ const styles = StyleSheet.create({
   },
   navFade: { position: 'absolute', top: 0, left: 0, right: 0, backgroundImage: 'linear-gradient(to bottom, #F2F2F200 0px, #F2F2F2 64px)' },
   pillContainer: {
-    width: 214,
+    width: 282,
     height: 64,
     borderRadius: 999,
     backgroundColor: '#FFFFFF',
