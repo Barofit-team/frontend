@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Alert, Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
@@ -10,6 +10,8 @@ import { useChatStore } from '@/stores/useChatStore';
 import { CHAT_MESSAGE_LIMIT, isCoachConfigured } from '@/services/chatService';
 import { MascotCharacter, type MascotState } from './mascot/MascotCharacter';
 import { ChatIcon } from './ChatIcon';
+import { ChatRoutineCards } from './ChatRoutineCards';
+import { ChatUsageCard } from './ChatUsageCard';
 import { ChatSkeleton } from './ChatSkeleton';
 
 const suggestions = ['내일 운동 루틴 추천해줘', '내가 어려워하는 운동 개선점 알려줘', '이번 주 운동 계획 어떻게 해볼까?'];
@@ -61,13 +63,21 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
   const followupQuestion = suggestions[completedTurns % suggestions.length];
   const regular = fontsLoaded && styles.regular;
   const semi = fontsLoaded && styles.semi;
-  const canSend = Boolean(owner && isCoachConfigured && chat.indexReady && !chat.pending && (!conversation || !chat.error) && (!conversation || !chat.expired));
+  const canSend = Boolean(owner && isCoachConfigured && chat.indexReady && !chat.pending && !chat.loadingIndex && !(chat.usage && chat.usage.remaining === 0 && Date.parse(chat.usage.resets_at) > Date.now()) && (!conversation || !chat.error) && (!conversation || !chat.expired));
 
   useFocusEffect(useCallback(() => {
     setActive(true);
     void useChatStore.getState().hydrate();
     return () => setActive(false);
   }, [owner]));
+  useEffect(() => {
+    if (!active || !owner) return;
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void chat.hydrate(); });
+    const resetsAt = chat.usage ? Date.parse(chat.usage.resets_at) : NaN;
+    const delay = resetsAt - Date.now();
+    const timer = Number.isFinite(delay) && delay > 0 ? setTimeout(() => void chat.refreshUsage(), Math.min(delay + 500, 604800500)) : undefined;
+    return () => { subscription.remove(); clearTimeout(timer); };
+  }, [active, owner, chat.usage?.resets_at]);
   useEffect(() => { setDraft(''); setHistory(false); }, [owner]);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
@@ -75,11 +85,11 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
     return () => { show.remove(); hide.remove(); };
   }, []);
   useEffect(() => {
-    if (chat.pending) setMascot('thinking');
+    if (chat.pending) setMascot(chat.partialAnswer ? 'streaming' : 'thinking');
     else if (chat.error) setMascot('error');
     else if (wasPending.current && chat.messages.at(-1)?.role === 'assistant') setMascot('done');
     wasPending.current = chat.pending;
-  }, [chat.pending, chat.error, chat.messages]);
+  }, [chat.pending, chat.error, chat.messages, Boolean(chat.partialAnswer)]);
   useEffect(() => {
     if (chat.pending) return;
     if (draft || focusedInput) { setMascot('typing'); return; }
@@ -112,8 +122,8 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
     {conversation && <View pointerEvents="none" style={[styles.topFade, { height: insets.top + 76 }]} />}
     {!conversation && <View style={{ height: insets.top }} />}
     <View style={[styles.header, conversation && { position: 'absolute', top: insets.top, left: 0, right: 0 }]}>
-      {conversation ? <Pressable accessibilityRole="button" accessibilityLabel="대화 메인으로 돌아가기" style={[styles.iconButton, styles.backShadow]} onPress={() => router.back()}><ChatIcon name="back" /></Pressable> : <View style={styles.iconButtonSpacer} />}
-      {!conversation && <Pressable accessibilityRole="button" accessibilityLabel="대화 히스토리" style={styles.iconButton} onPress={() => { Keyboard.dismiss(); setHistory(true); }}><ChatIcon name="history" /></Pressable>}
+      {conversation ? <Pressable accessibilityRole="button" accessibilityLabel="대화 메인으로 돌아가기" style={[styles.iconButton, styles.backShadow]} onPress={() => router.back()}><ChatIcon name="back" /></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="이번 주 남은 사용량" style={styles.iconButton} onPress={() => { Keyboard.dismiss(); setHistory(true); void chat.hydrate(); }}><ChatIcon name="usage" /></Pressable>}
+      {!conversation && <Pressable accessibilityRole="button" accessibilityLabel="대화 히스토리" style={styles.iconButton} onPress={() => { Keyboard.dismiss(); setHistory(true); void chat.hydrate(); }}><ChatIcon name="history" /></Pressable>}
     </View>
     {!conversation && <View pointerEvents="box-none" style={[styles.heroOverlay, { top: insets.top + 60 }]}><Pressable accessibilityRole="button" accessibilityLabel="로피와 놀기" onPress={reactToTap}>{character(120)}</Pressable></View>}
     {conversation ? <ScrollView ref={scroll} style={[styles.thread, StyleSheet.absoluteFill]} contentContainerStyle={[styles.messages, { paddingTop: insets.top + 92, paddingBottom: footerHeight + 24 }]}
@@ -127,18 +137,19 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
       onContentSizeChange={() => { if (follow.current) scroll.current?.scrollToEnd({ animated: false }); }}>
       {chat.messages.map((message, index) => <View key={`${index}-${message.created_at}`} style={message.role === 'user' ? styles.userBubble : styles.answer}>
         <Text selectable style={[styles.body, regular]}>{message.content}</Text>
+        {message.role === 'assistant' && Boolean(message.recommended_routines?.length) && <ChatRoutineCards cards={message.recommended_routines!} />}
       </View>)}
       {chat.pending ? <View accessibilityLiveRegion="polite" accessibilityLabel="로피가 답변을 생성하고 있어요">
         <View style={{ height: 80, marginBottom: 4 }}>{atBottom && character(80)}</View>
-        <Text style={[styles.secondary, regular]}>로피가 생각하는 중...</Text>
-        <ChatSkeleton active={active && !history} />
+        <Text style={[styles.secondary, regular]}>{chat.statusText ?? '로피가 생각하는 중...'}</Text>
+        {chat.partialAnswer ? <Text selectable style={[styles.body, regular]}>{chat.partialAnswer}</Text> : <ChatSkeleton active={active && !history} />}
       </View> : <View style={{ height: 80 }}>{atBottom && character(80)}</View>}
       {chat.error && <View accessibilityLiveRegion="polite" style={styles.error}>
         <Text style={[styles.body, regular]}>{chat.error}</Text>
         <Pressable accessibilityRole="button" disabled={chat.pending} style={styles.action} onPress={() => {
-          if (chat.expired) { chat.newConversation(); setDraft(''); }
+          if (chat.expired || !chat.errorRetryable) { chat.newConversation(); setDraft(''); }
           else void chat.retry();
-        }}><Text style={[styles.actionText, semi]}>{chat.expired ? '새 대화 시작' : '다시 확인하기'}</Text></Pressable>
+        }}><Text style={[styles.actionText, semi]}>{chat.expired || !chat.errorRetryable ? '새 대화 시작' : '다시 확인하기'}</Text></Pressable>
       </View>}
       {!chat.messages.length && !chat.pending && !chat.error && <Text style={[styles.secondary, regular]}>로피에게 궁금한 운동을 물어보세요.</Text>}
     </ScrollView> : <ScrollView style={styles.thread} contentContainerStyle={styles.welcome} keyboardShouldPersistTaps="handled">
@@ -160,6 +171,7 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
       {conversation && <Animated.View pointerEvents="none" style={[styles.peekCharacter, { opacity: peek, transform: [{ translateY: peek.interpolate({ inputRange: [0, 1], outputRange: [48, 0] }) }] }]}>{character(80)}</Animated.View>}
       {conversation && !atBottom && <View style={styles.floatingRow}><View /><Pressable accessibilityRole="button" accessibilityLabel="최신 답변으로 이동" style={[styles.iconButton, styles.downShadow]} onPress={goBottom}><ChatIcon name="down" /></Pressable></View>}
       {conversation && !chat.pending && !chat.error && chat.messages.length > 0 && atBottom && <Pressable accessibilityRole="button" style={[styles.suggestion, styles.followup]} onPress={() => submit(followupQuestion)}><Text style={[styles.secondary, regular]}>{followupQuestion}</Text></Pressable>}
+      {chat.usage?.remaining === 0 && Date.parse(chat.usage.resets_at) > Date.now() && <Text style={[styles.notice, regular]}>이번 주 이용 횟수를 모두 사용했어요. 초기화 후 다시 물어봐 주세요.</Text>}
       {!isCoachConfigured && <Text style={[styles.notice, regular]}>로피 연결을 준비하고 있어요.</Text>}
       {process.env.EXPO_PUBLIC_COACH_LOCAL_QA === 'true' && isCoachConfigured && !conversation && !keyboard && <Text style={[styles.previewNotice, regular]}>테스트 운동 기록을 바탕으로 답변해요.</Text>}
       {!owner && process.env.EXPO_PUBLIC_COACH_LOCAL_QA === 'true' && <Pressable accessibilityRole="button" style={styles.action} onPress={() => useAuthStore.getState().devLogin('로피 테스트')}><Text style={[styles.actionText, semi]}>로컬 테스트 계정으로 대화 시작</Text></Pressable>}
@@ -183,7 +195,7 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
           {!chat.sessions.length && !chat.loadingIndex && <Text style={[styles.secondary, regular]}>아직 나눈 대화가 없어요.</Text>}
           {chat.sessions.map(session => <Pressable key={session.session_id} accessibilityRole="button"
             accessibilityLabel={editingHistory ? `${session.title} 대화 삭제` : `${session.title} 대화 열기`}
-            disabled={chat.pending} style={({ pressed }) => [styles.historyCard, styles.historyLink, pressed && styles.historyPressed]} onPress={() => {
+            disabled={chat.pending || chat.loadingIndex} style={({ pressed }) => [styles.historyCard, styles.historyLink, pressed && styles.historyPressed]} onPress={() => {
               if (editingHistory) {
                 if (Platform.OS === 'web') { if (window.confirm('이 대화를 삭제할까요?')) void chat.remove(session.session_id); }
                 else Alert.alert('대화 삭제', '이 대화를 삭제할까요?', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => void chat.remove(session.session_id) }]);
@@ -193,9 +205,11 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
             }}><View style={styles.historyText}><Text numberOfLines={1} style={[styles.body, semi]}>{session.title}</Text><Text style={[styles.secondary, regular]}>{new Date(session.updated_at).toLocaleDateString('ko-KR')}</Text></View>
             {editingHistory ? <View style={styles.historyTrash}><Image source={require('@/assets/images/routine-detail/trash.svg')} style={{ width: 20, height: 20 }} contentFit="contain" accessible={false} /></View> : <ChatIcon name="chevron" />}
           </Pressable>)}
+          {chat.sessions.length < chat.sessionTotal && <Pressable accessibilityRole="button" disabled={chat.loadingIndex || chat.pending} onPress={() => void chat.loadMoreSessions()} style={styles.action}><Text style={[styles.actionText, semi]}>이전 대화 더 보기</Text></Pressable>}
+          {chat.storageError && <Pressable accessibilityRole="button" onPress={() => void chat.hydrate()}><Text style={[styles.notice, regular]}>{chat.storageError} 다시 확인하기</Text></Pressable>}
         </ScrollView>
         {chat.error && <Text accessibilityLiveRegion="polite" style={[styles.notice, regular]}>{chat.error}</Text>}
-        <Text style={[styles.disclaimer, regular]}>이 기기에서 시작한 대화가 표시돼요.{ '\n' }만료된 대화는 다시 열 수 없어요.</Text>
+        <ChatUsageCard usage={chat.usage} loading={chat.usageLoading} error={chat.usageError} onRetry={() => void chat.refreshUsage()} />
       </View></View>
     </Modal>
   </KeyboardAvoidingView>;
