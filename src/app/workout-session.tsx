@@ -1,3 +1,4 @@
+import { hasCelebrationToday } from '@/services/celebrationDay';
 import { getEngagement } from '@/services/engagementService';
 /** 서버 운동 세션과 코칭 연결 화면. AI 측정 결과 연동 전에는 세트 완료를 추정하지 않습니다. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -592,6 +593,7 @@ export default function WorkoutSessionScreen() {
     void savePosition(owner, current.sessionId, position).catch(() => Alert.alert('저장 실패', '기기에 운동 진행 상태를 저장하지 못했어요.'));
   }, [owner, phase, resolveExercise, activeRoutine, currentElapsed]);
   const exitingRef = useRef(false);
+  const [confettiMode, setConfettiMode] = useState<'pending' | 'play' | 'skip'>('pending');
   const [completionStatus, setCompletionStatus] = useState<'saving' | 'ready' | 'pending' | 'empty' | 'error'>('saving');
   const [completionAttempt, setCompletionAttempt] = useState(0);
   const [openingReport, setOpeningReport] = useState(false);
@@ -992,13 +994,22 @@ export default function WorkoutSessionScreen() {
       if (cancelled || useAuthStore.getState().user?.id !== owner) return;
       completedResult.current = value;
       setCompletionStatus(!value.hasResult ? 'empty' : value.uploaded ? 'ready' : 'pending');
-      if (value.uploaded && value.hasResult) void getEngagement().then(state => {
-        if (cancelled || useAuthStore.getState().user?.id !== owner || !state.celebrations[0]) return;
-        const notice = state.celebrations[0];
-        router.push({ pathname: '/engagement-celebration', params: { id: notice.id, kind: notice.kind } });
-      }).catch(() => {});
+      void (async () => {
+        const alreadyCelebrated = owner ? await hasCelebrationToday(owner) : false;
+        // Do not block the report action indefinitely when engagement is unavailable.
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        const state = value.uploaded && value.hasResult ? await Promise.race([
+          getEngagement().catch(() => null),
+          new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 5000); }),
+        ]) : null;
+        if (timeout) clearTimeout(timeout);
+        if (cancelled || useAuthStore.getState().user?.id !== owner) return;
+        const notice = state?.celebrations[0];
+        setConfettiMode(alreadyCelebrated || notice || !state ? 'skip' : 'play');
+        if (notice) router.push({ pathname: '/engagement-celebration', params: { id: notice.id, kind: notice.kind } });
+      })();
     }).catch(() => {
-      if (!cancelled) { completionPromise.current = null; setCompletionStatus('error'); }
+      if (!cancelled) { completionPromise.current = null; setCompletionStatus('error'); setConfettiMode('skip'); }
     });
     return () => { cancelled = true; };
   }, [phase.kind, sessionReady, updateServerStatus, owner, completionAttempt]);
@@ -1141,8 +1152,9 @@ export default function WorkoutSessionScreen() {
       ) : phase.kind === 'completed' || duration === null ? (
         // Camera stops; the completion screen stays until the report CTA is pressed.
         <WorkoutCompleteView
+          confettiMode={confettiMode}
           onPressReport={openCompletedReport}
-          busy={completionStatus === 'saving' || openingReport}
+          busy={completionStatus === 'saving' || confettiMode === 'pending' || openingReport}
           actionLabel={completionStatus === 'error' ? '다시 시도' : completionStatus === 'empty' ? '홈으로' : '리포트 보기'}
           message={completionStatus === 'saving' ? '운동 기록을 저장하고 있어요.'
             : completionStatus === 'pending' ? '운동 기록은 기기에 보관됐어요. 연결 후 리포트를 확인할 수 있어요.'

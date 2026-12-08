@@ -14,11 +14,12 @@ const confettiSource = { html: confettiDocument };
 type Props = {
   onPressReport?: () => void;
   busy?: boolean;
+  confettiMode?: 'pending' | 'play' | 'skip';
   message?: string | null;
   actionLabel?: string;
 };
 
-export function WorkoutCompleteView({ onPressReport, busy = false, message, actionLabel = '리포트 보기' }: Props) {
+export function WorkoutCompleteView({ onPressReport, busy = false, message, actionLabel = '리포트 보기', confettiMode = 'play' }: Props) {
   const insets = useSafeAreaInsets();
   useFonts({ 'Pretendard-SemiBold': require('../../../assets/fonts/Pretendard-SemiBold.otf') });
   const [animationFinished, setAnimationFinished] = useState(false);
@@ -26,15 +27,16 @@ export function WorkoutCompleteView({ onPressReport, busy = false, message, acti
   useEffect(() => {
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(reduce => { if (active && reduce) finish(); });
+    if (confettiMode !== 'play') return () => { active = false; };
     // Keep the action reachable even if the decorative WebView fails to load.
     const fallback = setTimeout(finish, 6500);
     return () => { active = false; clearTimeout(fallback); };
-  }, [finish]);
+  }, [finish, confettiMode]);
 
   return (
     <View style={styles.screen}>
       <GradientFill from="#DCE9FF" to="#FFFFFF" />
-      {!animationFinished && (
+      {confettiMode === 'play' && !animationFinished && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <WebView
             source={confettiSource}
@@ -56,7 +58,7 @@ export function WorkoutCompleteView({ onPressReport, busy = false, message, acti
         </View>
         <Text style={styles.title} accessibilityRole="header">오늘의 운동을 완료했어요!</Text>
       </View>
-      {animationFinished && (
+      {(animationFinished || confettiMode !== 'play') && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
           <GradientFill from="rgba(240,245,255,0)" to="#F0F5FF" />
           {!!message && <Text style={styles.message} accessibilityLiveRegion="polite">{message}</Text>}
