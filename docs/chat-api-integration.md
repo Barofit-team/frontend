@@ -1,81 +1,63 @@
-# 로피 챗봇 연동
+# 로피 챗봇 API 연동
 
-- 작업 브랜치: `feat/rofi-chat`
-- 기준: 2026-12-06에 fetch한 `origin/dev`, `9bf56ccf876cd0bb730cc8cc258286e80da201a7`
-- AI 소스: 전달받은 `barofit-coach-feature-mcp-coach.zip`, `e7f40934271c65494fef4e4e233ac9bc3bf1a3e5`
-- 디자인: Figma `EhvSyNFtPGD6OuZRL3Z79u`, `2741:36393`
-- 캐릭터: 전달받은 `barofit-mascot-120px-v2.zip`의 `app/MascotCharacter.tsx`, `app/mascot-html.ts` 사용. WebView 타입 정의 보완, 접합부 겹침 및 공통 몸 변형, 목 연결점 추적, 고개/호흡 진폭 조정과 외부 렌더 여백을 적용. 별도의 웹 어댑터도 같은 컨트롤러를 사용한다.
+2026-12-07 기준 AI 원격 `dev` 커밋 `f618cf904cd94971f535fe758cd4dda7f0ed33dc`의 `docs/handoff/docs/API_SPEC.md`와 API 구현을 기준으로 한다. 프론트 작업 브랜치는 `feat/rofi-live-api`. 자세 안내 PR #114와 독립적으로 최신 프론트 dev에서 분기했다.
 
-## 화면과 동작
+## 연결 설정
 
-하단 `대화` 탭에서 추천 질문 또는 직접 입력으로 `/coach-chat` 화면을 연다. 질문 전송, 연속 대화, 서버 기록 조회, 대화 삭제, 요청 실패와 세션 만료를 처리한다. 다른 계정으로 전환하면 진행 중 요청을 취소하고 화면 상태를 비운다.
+`EXPO_PUBLIC_COACH_API_URL`에 배포팀이 확정한 HTTPS 서비스 base URL을 설정한다. `/api/v1/chat` 경로는 앱이 붙인다. 빈 값이면 전송을 비활성화한다. 배포 주소는 아직 미정이며 임의의 운영 주소로 대체하지 않는다.
 
-응답은 스트리밍이 아닌 완성된 문자열이다. 캐릭터는 입력 시 typing, 요청 중 thinking, 완료 시 done, 실패 시 error로 전환한다. streaming 상태는 첨부 컨트롤러에 보존되어 있으나 현재 API에서는 사용하지 않는다. 사용자가 과거 답변을 읽으면 자동 스크롤을 멈추고 최신 답변 이동 버튼을 표시한다. 탭을 벗어나거나 앱이 백그라운드로 가면 캐릭터 애니메이션을 정지한다.
+실제 계정은 기존 Access Token을 Authorization Bearer 헤더에 전달한다. 401에는 기존 인증 모듈의 single-flight refresh를 사용해 한 번 재시도한다. 계정 변경 시 요청을 취소하고 대화·사용량·재시도 정보를 비운다. 리다이렉트는 허용하지 않는다.
 
-## API 계약
+`EXPO_PUBLIC_COACH_LOCAL_QA=true`의 `dev-user`만 무인증 Mock 요청을 사용할 수 있다. 해당 경로에는 저장된 운영 토큰을 전달하지 않는다. 실제 계정은 QA 환경변수가 켜져도 HTTPS 및 JWT가 필요하다. 운영 빌드에서 QA 플래그를 활성화하지 않는다.
 
-| 기능 | 요청 | 응답 |
+## API와 화면
+
+| 기능 | 요청 | 처리 |
 | --- | --- | --- |
-| 세션 생성 | `POST /api/v1/chat/sessions`, 본문 없음 | `session_id`, 생성/수정 시각, `message_count` |
-| 질문 | `POST /api/v1/chat`, `{message, session_id}` | `session_id`, `answer`, `success`, `error`, Mock 여부 등 |
-| 기록 조회 | `GET /api/v1/chat/sessions/{id}` | 세션 정보와 `messages[{role, content, created_at}]` |
-| 삭제 | `DELETE /api/v1/chat/sessions/{id}` | 204 |
+| 새 대화 | POST /api/v1/chat/sessions | 본문 없이 생성 후 session_id 유지 |
+| 채팅 | POST /api/v1/chat/stream | POST SSE, start/status/delta/routine_cards/done/error |
+| 일반 채팅 | POST /api/v1/chat | 서비스 함수 지원, SSE와 동일 키/본문 계약 |
+| 목록 | GET /api/v1/chat/sessions | 100개씩 조회, 이전 대화 더 보기 |
+| 기록 | GET /api/v1/chat/sessions/{id} | 200개씩 전체 기록 및 카드 복원 |
+| 삭제 | DELETE /api/v1/chat/sessions/{id} | 204 성공, 404는 이미 삭제된 것으로 처리 |
+| 사용량 | GET /api/v1/chat/usage | 남은 횟수·서버 limit·KST 초기화 일자 표시 |
 
-질문은 공백 제거 후 1~2,000자이다. HTTP 200이라도 `success:false`는 실패로 처리한다. 403은 서버 이용 불가, 404는 세션 만료, 409는 세션 처리 중, 422는 입력 오류, 503은 세션 수용량 초과이다. 전송 실패 후 다시 확인할 때 먼저 서버 히스토리를 조회하여 이미 완료된 같은 질문을 중복 전송하지 않는다. 다만 서버에는 멱등 키/진행 중 상태 조회가 없어, 타임아웃 이후에도 서버가 처리 중인 요청의 완전한 중복 방지는 서버 보완이 필요하다.
+- 목록은 서버 데이터가 기준이다. 이전 버전의 기기별 AsyncStorage 목록을 서버 목록에 섞지 않는다.
+- `expo/fetch`의 네이티브 스트림을 사용한다. UTF-8 바이트 및 SSE 프레임 경계를 별도로 처리한다. 알 수 없는 이벤트와 heartbeat는 무시한다.
+- `delta`는 임시 텍스트이며 `done`만 완료로 인정한다. 최종 answer로 대체해 중복 표시하지 않는다. 중단 시 임시 텍스트를 지운다.
+- 추천 카드는 `done`에 포함된 JSON으로 표시하고 기록에서도 복원한다. null 시간·열량은 숨긴다. 카드의 종목명 문자열을 실행 가능한 루틴이나 운동 계획으로 추측하지 않는다. 현재 계약은 표시용 요약이며 자동 계획 저장/시작은 하지 않는다.
+- 질문마다 UUID Idempotency-Key를 한 번 만들고, 네트워크 오류·처리 중 오류의 재시도는 같은 키·메시지·session_id를 재사용한다. 앱 실행 중 메모리에 유지하며 앱 재시작 후에는 서버 대화 기록을 확인한다. 미완료 요청의 디스크 복구는 구현하지 않았다.
+- HTTP 200 + success=false 및 SSE error도 실패이다. 지원하지 않는 질문·주간 한도는 무조건 재시도하지 않는다. 성공·실패·삭제 후 사용량을 다시 조회한다. 완료된 요청 재생은 잔여 횟수 0이어도 허용한다.
+- 사용량 조회 실패 시 임의의 5회/0회를 표시하지 않는다. 요청의 최종 허용 여부는 서버가 판정한다. 서버가 제공한 0회와 초기화 시각이 유효하면 새 질문을 막는다.
+- 이용 횟수 바텀시트 하단은 Figma `2626:20144`의 2px blue100 테두리, 14px 진행 막대, 잔여/전체 비율을 사용한다.
 
-## 현재 서버의 제한
+## 서버 측 확인 필요
 
-- `APP_ENV=local`, `USE_MOCK_API=true`, `USE_MOCK_LLM=true`일 때만 호출 가능하다. 실제 사용자 운동 기록·JWT·실제 LLM과 연결되지 않았다. 화면에 테스트 기록 기반 안내를 표시한다.
-- 세션은 서버 메모리에 저장된다. 비활성 60분 후 또는 서버 재시작 시 사라진다. 최대 100세션, 세션별 최근 20메시지, LLM 문맥 최근 10메시지이다.
-- 대화 목록 API가 없어 이 기기에서 생성한 세션의 ID·제목·시각만 AsyncStorage에 계정/서버별로 저장한다. 메시지는 서버에서 조회한다. 다른 기기의 목록 동기화는 지원하지 않는다.
-- 주간 사용량/초기화 일자/요금제 API가 없다. 시안의 `주 5회`, 잔여 횟수, 진행률을 임의 표시하거나 프론트에서 강제하지 않는다.
-- 추천 카드 JSON/루틴 ID가 없으므로 답변 원문을 표시한다. 운동 개수·시간·열량·루틴 이동을 답변 문자열에서 추측하지 않는다. 카드 연동에는 AI팀의 응답 명세가 필요하다.
-- 서버에 CORS 설정이 없어 브라우저 직접 연동은 별도 설정이 필요하다. Android 네이티브 요청에는 해당 제약이 없다.
+- 실제 공개 주소, Gateway 라우팅 및 JWT issuer/audience/JWKS, SSE 버퍼링·타임아웃 검증 필요.
+- 서버에서 영속성·이용 횟수·멱등성 기능을 활성화해야 한다. Idempotency-Key를 보내는데 USE_IDEMPOTENCY=false이면 서버는 403을 반환한다.
+- 인계 문서는 실제 인증 Gateway E2E, 운영 APP_ENV/배포, 다중 replica SQLite 운용을 아직 미검증/제한 사항으로 명시한다.
+- `/usage.mock_mode`는 현재 True 고정이라는 알려진 문제가 있다. 프론트 기능 분기에 사용하지 않는다. 카드의 is_mock도 실행 권한 판단에 사용하지 않는다.
+- 실제 모델 토큰의 실시간 생성이 아니라, 인증 Agent는 완성 답변을 64자씩 보내는 구현이다.
+- 웹 배포는 CORS와 Authorization/Idempotency-Key 헤더 허용이 추가로 필요하다. 최종 제품의 검증 대상은 Android APK다.
 
-## 실행
+## 로컬 검증
 
-카카오 로그인 장애 시 로컬 QA 빌드에만 `EXPO_PUBLIC_COACH_LOCAL_QA=true`를 지정하면 챗봇 메인에 `로컬 테스트 계정으로 대화 시작` 버튼이 표시된다. 기존 `devLogin`을 사용하며 실제 인증 토큰을 생성하지 않는다. 기본값은 false이고, 운영 빌드에서는 활성화하지 않는다. 앱 재실행 후에는 버튼을 다시 눌러 테스트 계정으로 진입한다.
-
-기존 백엔드 주소와 분리된 `EXPO_PUBLIC_COACH_API_URL`을 설정한다. 설정하지 않으면 준비 중 안내와 비활성 전송 상태를 표시한다. 운영 JWT는 코치 서버로 전달하지 않는다.
-
-Android USB 실기기 QA:
-
-```sh
-# AI 저장소에서 실행. 전달된 requirements.txt 설치 필요.
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8015
-adb reverse tcp:8015 tcp:8015
-
-# frontend/android에서 실행. S24 Ultra용 arm64 Release APK.
-EXPO_PUBLIC_COACH_API_URL=http://127.0.0.1:8015 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false
-```
-
-Release APK에는 주소가 빌드 시 고정된다. USB 연결과 맥의 코치 서버가 있어야 이번 QA의 답변이 동작한다. Metro는 필요 없다. 배포용 APK는 운영 코치 HTTPS 주소와 인증 계약이 준비된 후 별도 빌드해야 한다.
-
-로컬의 git 제외된 `android/app/src/release/AndroidManifest.xml`과 `res/xml/coach_usb_qa_network.xml`에는 이번 USB QA용으로 `127.0.0.1`/`localhost`만 HTTP 허용한 네트워크 설정이 있다. 기본 트래픽은 HTTPS만 허용한다. 운영 빌드에서 이 QA 오버레이를 사용하지 않는다.
-
-## 검증
+AI 저장소에서 requirements 설치 후:
 
 ```sh
-npx tsc --noEmit
-node scripts/test-chat.cjs
-CHAT_TEST_URL=http://127.0.0.1:8015 node scripts/test-chat.cjs
+APP_ENV=local USE_MOCK_API=true USE_MOCK_LLM=true USE_MCP_TOOLS=true \
+USE_PERSISTENT_SESSIONS=true USE_USAGE_LIMITS=true USE_IDEMPOTENCY=true \
+SESSION_DATABASE_PATH=data/frontend-qa.db \
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8016
 ```
 
-`test-chat.cjs`는 API 본문/인증 분리, 입력 제한, 계정별 저장, 쓰기 순서, 중복 전송, 의미적 실패, 재조회 실패 시 질문 보존, 완료 응답 재전송 방지, 만료/삭제, 이전 계정의 늦은 응답 무시를 확인한다. `CHAT_TEST_URL` 지정 시 실제 AI 서버로 세션 생성 → 3종 질문 → 6메시지 기록 → 삭제 → 404를 확인한다.
+프론트: `node scripts/test-chat.cjs`. 실제 로컬 서버: `CHAT_TEST_URL=http://127.0.0.1:8016 node scripts/test-chat.cjs`. 실제 서버 테스트는 성공 질문 1회 사용량을 차감하므로 테스트 DB만 사용한다.
 
-PR #107은 확인 시 OPEN/미머지 상태였다. 챗봇 변경은 해당 PR의 홈·기록·캘린더·리포트 6개 파일을 수정하지 않는다. 공통 화면 변경은 하단 탭에 `대화` 추가, 4개 탭 폭 확보, 챗봇 입력 시 탭바 숨김이다.
+USB: `adb reverse tcp:8016 tcp:8016`. QA APK에 `EXPO_PUBLIC_COACH_API_URL=http://127.0.0.1:8016`, `EXPO_PUBLIC_COACH_LOCAL_QA=true`를 빌드 시 지정한다. 개발용 localhost HTTP 허용은 무시된 Android 로컬 QA 설정에만 둔다.
 
-2026-12-06 확인 결과: TypeScript 통과, 프론트 회귀 테스트 통과, 실제 AI 서버 연동 테스트 통과, AI 저장소의 chat 테스트 16개 통과. PR #107 패치의 `git apply --check` 통과. S24 Ultra(SM-S928N)에 arm64 Release APK 설치·실행 및 메인 화면/캐릭터 렌더 확인. 실기기에서 SVG 블러 미지원이 확인되어 Figma 해당 배경 노드의 PNG export로 교체했다. 키보드·대화·히스토리의 전체 실기기 시나리오는 로그인 후 추가 확인이 필요하다.
+## 이번 검증 결과
 
-
-## 2026-12-07 최종 인계 점검
-
-- 첨부 AI 저장소 전체 단위 테스트 70개 통과. 프론트 타입 검사와 `test:chat`, 실제 로컬 서버 4개 엔드포인트 연동 테스트 통과.
-- 원격 dev는 `9bf56cc`이며 PR #107은 OPEN이다. frontend 작업 디렉터리에서 해당 PR의 패치 적용 가능 검사 통과.
-- 로딩은 실제 HTTP 요청 pending에 연결되어 있고, shimmer는 좌→우 1.4초 주기이다. 백그라운드/화면 비활성 시 정지하고 모션 줄이기를 존중한다.
-- 히스토리 편집/완료는 52px 고정 버튼, 삭제 아이콘 배경은 42×42px/라운드 4/`#FFEDF2`이다. 추천 질문은 완료 턴 수에 따라 세 가지를 순환한다.
-- 캐릭터는 고개 진폭 gain 4, 호흡은 해당 진폭의 80%이다. SVG 내부 16px 여백과 `size+32` 렌더 영역을 사용하므로 80/120px 표시 크기가 줄지 않는다. 몸 접합부를 겹치고 동일 변형을 적용하며 머리가 목 연결점을 추적한다.
-- 메인 캐릭터 단일 터치는 done, 1.2초 내 3회 이상 터치는 error이며 각각 2.5초/3초 후 idle로 복귀한다. 실제 대화 요청 중에는 터치 반응을 억제한다.
-- `EXPO_PUBLIC_COACH_LOCAL_QA` 기본값은 false이며 테스트 계정 버튼과 테스트 기록 안내 모두 이 값이 true인 빌드에만 표시한다. 소스에 QA 서버 주소를 고정하지 않는다.
-- APK 설치와 메인 렌더 확인은 완료했다. 이후 조정한 모션의 모든 상태 전환 및 shimmer/키보드/그라데이션의 최종 실기기 육안 회귀 검증을 완료했다고 주장하지 않는다.
-- 운영 API 준비 완료를 의미하지 않는다. AI 서버의 local/mock 제한, JWT, HTTPS 배포 주소, 카드/사용량/대화 목록 응답 계약은 후속 작업이다.
+- 타입 검사, 챗봇 서비스·스토어 테스트 통과(인증 갱신, QA 토큰 격리, 한글 바이트 분할, SSE 중단/error, 기록 페이지네이션, 재시도 키 유지, 계정 전환 차단).
+- AI 원본 코드의 로컬 서버로 SSE 완료 → 같은 키 REST 재생 → 1회만 차감/2개 메시지만 저장 → 목록·기록·삭제 검증 통과.
+- Android Release APK 빌드 및 S24 Ultra 설치. USB 로컬 서버로 질문 전송, 추천 카드, 사용량 4회 및 초기화 날짜 표시를 화면에서 확인. 이후 실기기 질문 1회 추가 사용.
+- 운영 Gateway/JWT/실제 사용자 운동 데이터 및 운영 SSE 지연·재연결은 배포 URL 확인 후 공동 검증 필요.

@@ -383,6 +383,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const serviceDeps = {
     'expo-asset': { Asset: { fromModule: () => asset } },
+    'expo-audio': audio,
     '@/stores/useTtsStore': mod.exports,
     '@/services/tokenStorage': { tokenStorage: { getAccessToken: async () => 't' } },
   };

@@ -1,5 +1,5 @@
 import { Asset } from 'expo-asset';
-import { AudioSource } from 'expo-audio';
+import { AudioPlayer, AudioSource, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 
 import { useTtsStore } from '@/stores/useTtsStore';
 import { tokenStorage } from '@/services/tokenStorage';
@@ -63,4 +63,90 @@ export async function connectSessionCoach(sessionId: string, customWsUrl?: strin
     throw error;
   });
   return () => { disconnectWebSocket(); stop(); };
+}
+
+export interface CountdownBeeper {
+  playTick: () => void;
+  playStart: () => void;
+  dispose: () => void;
+}
+
+async function resolveAssetSource(assetModule: AudioSource): Promise<AudioSource> {
+  if (typeof assetModule === 'number') {
+    const asset = Asset.fromModule(assetModule);
+    if (!asset.localUri) await asset.downloadAsync();
+    const resolvedUri = asset.localUri || asset.uri;
+    if (resolvedUri) return { uri: resolvedUri };
+  }
+  return assetModule;
+}
+
+/**
+ * 5초 카운트다운 비프음(4·3·2·1 짧은 삐 + 0초 시작 높은 삐!!) 전용 프리로드 플레이어.
+ * 매 초 새로 생성하지 않고 미리 로드해 두어 iOS에서 짧은 비프음이 씹히거나 지연되는 현상을 방지한다.
+ */
+export function createCountdownBeeper(
+  tickAsset: AudioSource,
+  startAsset: AudioSource,
+): CountdownBeeper {
+  let disposed = false;
+  let tickPlayer: AudioPlayer | null = null;
+  let startPlayer: AudioPlayer | null = null;
+
+  void (async () => {
+    try {
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        interruptionMode: 'doNotMix',
+        allowsRecording: false,
+        shouldPlayInBackground: false,
+      });
+      const [tickSource, startSource] = await Promise.all([
+        resolveAssetSource(tickAsset),
+        resolveAssetSource(startAsset),
+      ]);
+      if (disposed) return;
+      tickPlayer = createAudioPlayer(tickSource, { keepAudioSessionActive: true });
+      startPlayer = createAudioPlayer(startSource, { keepAudioSessionActive: true });
+    } catch {
+      // 프리로드 실패 시 호출 시점 playLocalMp3로 폴백
+    }
+  })();
+
+  const replay = (player: AudioPlayer | null, fallbackAsset: AudioSource) => {
+    if (disposed) return;
+    if (player) {
+      try {
+        void Promise.resolve(player.seekTo(0))
+          .catch(() => {})
+          .finally(() => {
+            if (!disposed) {
+              try { player.play(); } catch { /* 무시 */ }
+            }
+          });
+        return;
+      } catch {
+        // 아래 폴백으로 진행
+      }
+    }
+    void playLocalMp3(fallbackAsset, '');
+  };
+
+  return {
+    playTick: () => replay(tickPlayer, tickAsset),
+    playStart: () => replay(startPlayer, startAsset),
+    dispose: () => {
+      disposed = true;
+      for (const player of [tickPlayer, startPlayer]) {
+        if (!player) continue;
+        try {
+          player.muted = true;
+          player.pause();
+          player.remove();
+        } catch { /* 이미 해제됨 */ }
+      }
+      tickPlayer = null;
+      startPlayer = null;
+    },
+  };
 }

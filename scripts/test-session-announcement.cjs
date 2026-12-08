@@ -3,7 +3,7 @@ const fs = require('node:fs'), path = require('node:path'), ts = require('../nod
 const source = fs.readFileSync(path.join(__dirname, '../src/components/workout-session/sessionAnnouncement.ts'), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const m = { exports: {} }; new Function('module', 'exports', 'require', compiled)(m, m.exports, require);
-const { planExerciseIntro, nextDirectionSegment, DIRECTION_TTS_TEXT } = m.exports;
+const { planExerciseIntro, nextDirectionSegment, composeExerciseStartText, DIRECTION_TTS_TEXT } = m.exports;
 
 const sec = (t) => t.length; // 1자 = 1초(경계값 계산을 쉽게)
 const NAME = 'NNNN'; // 4
@@ -14,7 +14,33 @@ const plan = (remainingSeconds, over = {}) => planExerciseIntro({
   remainingSeconds, tip: TIP_WITH_NAME, name: NAME, nameInTip: true, direction: DIR, rest: '', speechSeconds: sec, ...over,
 });
 
-assert.deepEqual(DIRECTION_TTS_TEXT, { front: '정면 운동입니다.', side: '측면 운동입니다.' });
+assert.deepEqual(DIRECTION_TTS_TEXT, { front: '정면을 바라봐 주세요.', side: '측면을 바라봐 주세요.' });
+
+assert.equal(
+  composeExerciseStartText({
+    name: '푸시업',
+    introTtsText: '푸시업을 시작할게요. 손을 어깨너비보다 약간 넓게 바닥에 짚어 주세요.',
+    bodyView: 'side',
+  }),
+  '푸시업을 시작할게요. 측면을 바라봐 주세요. 손을 어깨너비보다 약간 넓게 바닥에 짚어 주세요.',
+);
+assert.equal(
+  composeExerciseStartText({
+    name: '점핑잭',
+    introTtsText: '양팔을 벌리며 점프하세요.',
+    bodyView: 'front',
+  }),
+  '점핑잭을 시작할게요. 정면을 바라봐 주세요. 양팔을 벌리며 점프하세요.',
+);
+assert.equal(
+  composeExerciseStartText({
+    name: '스쿼트',
+    introTtsText: '발을 어깨너비로 벌려 주세요.',
+    bodyView: null,
+  }),
+  '스쿼트를 시작할게요. 발을 어깨너비로 벌려 주세요.',
+);
+console.log('PASS: composeExerciseStartText (opening + direction + posture)');
 
 // 정책 4.1 표
 assert.deepEqual(plan(8), { lead: DIR, tip: true, direction: true, reservedSeconds: 8 }, '팁·방향 모두 가능: 방향 → 이름+팁');

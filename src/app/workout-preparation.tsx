@@ -2,6 +2,7 @@
  * 운동 준비 Workout Flow: Place device → Adjust Angle → User Position(대기·완료) → Exercise
  */
 import { READINESS_PROFILES } from '@barofit/pose';
+import { useKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +24,10 @@ import { playLocalMp3 } from '@/services/ttsService';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useTtsStore } from '@/stores/useTtsStore';
 
+const PLACE_DEVICE_AUDIO = require('../../assets/audio/place_device_guide.mp3');
+const PLACE_DEVICE_TTS_TEXT = '기기를 비스듬하게 벽에 세워주세요';
+const ADJUST_ANGLE_AUDIO = require('../../assets/audio/adjust_angle_guide.mp3');
+const ADJUST_ANGLE_TTS_TEXT = '원과 점선이 겹치도록 각도를 조절해주세요';
 const USER_POSITION_AUDIO = require('../../assets/audio/user_position_guide.mp3');
 const USER_POSITION_TTS_TEXT = '전신이 보이게 영역 안에 서주세요';
 
@@ -36,6 +41,8 @@ const SHOW_DEV_STEP_NAV = __DEV__ && process.env.EXPO_PUBLIC_F03_STEP_NAV === '1
 const SESSION_ENTRY_DELAY_MS = 1500;
 
 export default function WorkoutPreparationScreen() {
+  useKeepAwake('barofit-workout-preparation', { suppressDeactivateWarnings: true });
+
   const params = useLocalSearchParams<{ step?: string; exerciseId?: string }>();
   const [step, setStep] = useState<PreparationStep>(() =>
     isPreparationStep(params.step) ? params.step : 'place-device'
@@ -85,9 +92,9 @@ export default function WorkoutPreparationScreen() {
 
   const handlePressVoice = useCallback(() => {
     if (step === 'place-device') {
-      useTtsStore.getState().playSpeech('기기를 비스듬하게 벽에 세워주세요', 'PREP_GUIDE');
+      void playLocalMp3(PLACE_DEVICE_AUDIO, PLACE_DEVICE_TTS_TEXT);
     } else if (step === 'adjust-angle-1') {
-      useTtsStore.getState().playSpeech('원과 점선이 겹치도록 각도를 조절해주세요', 'PREP_GUIDE');
+      void playLocalMp3(ADJUST_ANGLE_AUDIO, ADJUST_ANGLE_TTS_TEXT);
     } else {
       playUserPositionVoice();
     }

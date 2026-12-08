@@ -73,28 +73,36 @@ export interface CoachReplyFallback {
   canPlay?: () => boolean;
 }
 
+let speechStopPromise: Promise<void> = Promise.resolve();
+let audioSessionActivated = false;
+
 async function ensureAudioMode(): Promise<void> {
   try {
     await setAudioModeAsync({
       playsInSilentMode: true,
-      interruptionMode: 'mixWithOthers',
+      interruptionMode: 'doNotMix',
       allowsRecording: false,
       shouldPlayInBackground: false,
     });
-    if (typeof setIsAudioActiveAsync === 'function') {
+    if (!audioSessionActivated && typeof setIsAudioActiveAsync === 'function') {
       await setIsAudioActiveAsync(true);
+      audioSessionActivated = true;
     }
   } catch {
     // 오디오 모드 설정 실패 시 기본 모드로 동작
   }
 }
 
-async function cleanupSpeech(): Promise<void> {
-  try {
-    await Speech.stop();
-  } catch {
-    // 무시
-  }
+function cleanupSpeech(): Promise<void> {
+  const next = speechStopPromise.then(async () => {
+    try {
+      await Speech.stop();
+    } catch {
+      // 무시
+    }
+  });
+  speechStopPromise = next;
+  return next;
 }
 
 function clearFallbackTimer(): void {
@@ -352,7 +360,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
       completed = true;
       onDone?.();
     };
-    await ensureAudioMode();
+    await Promise.all([ensureAudioMode(), cleanupSpeech()]);
     // 오디오 모드 준비 중 stop()·새 재생이 있었으면 이 요청은 무효(BUG-01: 늦게 만든 플레이어가 새 음성과 겹침)
     if (speechGeneration !== generation) {
       devLog('TTS', `MP3 ${type} 취소 (오디오 준비 중 중단·새 재생)`);
@@ -485,7 +493,7 @@ export const useTtsStore = create<TtsState>((set, get) => ({
         fail(err);
       }
     };
-    void Speech.stop().then(speakNow, speakNow);
+    void cleanupSpeech().then(speakNow, speakNow);
   },
 
   stop: () => {
