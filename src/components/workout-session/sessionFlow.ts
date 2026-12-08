@@ -10,6 +10,7 @@
  */
 import {
   EXERCISE_DURATION_SECONDS,
+  MIN_REST_SECONDS,
   REST_DURATION_SECONDS,
   START_COUNTDOWN_SECONDS,
   type RoutineItem,
@@ -35,11 +36,21 @@ function isNextExerciseIntro(phase: ActivePhase) {
 export function phaseDurationSeconds(phase: SessionPhase, routine?: readonly RoutineItem[]): number | null {
   switch (phase.kind) {
     case 'countdown':
-      return isNextExerciseIntro(phase) ? (routine?.[phase.exerciseIndex - 1]?.interExerciseRestSeconds ?? routine?.[phase.exerciseIndex - 1]?.targets?.at(-1)?.restSeconds ?? REST_DURATION_SECONDS) : START_COUNTDOWN_SECONDS;
+      return isNextExerciseIntro(phase)
+        ? Math.max(
+            MIN_REST_SECONDS,
+            routine?.[phase.exerciseIndex - 1]?.interExerciseRestSeconds ??
+              routine?.[phase.exerciseIndex - 1]?.targets?.at(-1)?.restSeconds ??
+              REST_DURATION_SECONDS,
+          )
+        : START_COUNTDOWN_SECONDS;
     case 'exercising':
       return routine?.[phase.exerciseIndex]?.targets?.[phase.set - 1]?.timeLimitSeconds ?? routine?.[phase.exerciseIndex]?.targets?.[phase.set - 1]?.targetDurationSeconds ?? EXERCISE_DURATION_SECONDS;
     case 'resting':
-      return routine?.[phase.exerciseIndex]?.targets?.[phase.completedSet - 1]?.restSeconds ?? REST_DURATION_SECONDS;
+      return Math.max(
+        MIN_REST_SECONDS,
+        routine?.[phase.exerciseIndex]?.targets?.[phase.completedSet - 1]?.restSeconds ?? REST_DURATION_SECONDS,
+      );
     case 'completed':
       return null;
   }
@@ -62,7 +73,7 @@ export function nextPhase(phase: SessionPhase, routine: readonly RoutineItem[]):
       return { id, kind: 'completed' };
     }
     case 'resting':
-      return { id, kind: 'countdown', exerciseIndex: phase.exerciseIndex, set: phase.completedSet + 1 };
+      return { id, kind: 'exercising', exerciseIndex: phase.exerciseIndex, set: phase.completedSet + 1 };
     case 'completed':
       return phase;
   }

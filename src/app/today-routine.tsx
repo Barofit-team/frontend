@@ -460,7 +460,7 @@ export default function TodayRoutineScreen() {
                         Boolean(savedWorkout) ||
                         saving ||
                         Boolean(error) ||
-                        (draft.interExerciseRestSeconds ?? 60) <= 0
+                        (draft.interExerciseRestSeconds ?? 60) <= 40
                       }
                       onPress={() =>
                         setDraft((value) =>
@@ -468,7 +468,7 @@ export default function TodayRoutineScreen() {
                             ? withInterExerciseRestSeconds(
                                 value,
                                 Math.max(
-                                  0,
+                                  40,
                                   (value.interExerciseRestSeconds ?? 60) - 10,
                                 ),
                               )

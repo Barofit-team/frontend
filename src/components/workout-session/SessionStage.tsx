@@ -148,8 +148,9 @@ export function SessionStage(props: SessionStageProps) {
 
   switch (current.kind) {
     case 'countdown': {
-      // 두 번째 종목부터의 첫 세트 카운트다운은 종목 간 휴식(interExerciseRestSeconds)이자 다음 종목 안내다(추가 카운트다운 없음)
-      const nextExercise = current.set === 1 && current.exerciseIndex > 0;
+      // 세션 진행 중(id > 0) 두 번째 종목부터의 첫 세트 카운트다운은 종목 간 휴식 겸 다음 종목 안내다.
+      // 세션 시작 또는 이어하기 직후(id === 0)는 항상 20초 시작 준비 화면으로 표시한다.
+      const nextExercise = current.id > 0 && current.set === 1 && current.exerciseIndex > 0;
       return (
         <>
           <SessionHud content={{ kind: 'title-timer', title: nextExercise ? '휴식' : '준비', seconds: remainingSeconds,

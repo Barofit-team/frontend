@@ -7,7 +7,47 @@
  */
 import type { BodyView } from '@/services/poseExerciseIds';
 
-export const DIRECTION_TTS_TEXT: Record<BodyView, string> = { front: '정면 운동입니다.', side: '측면 운동입니다.' };
+export const DIRECTION_TTS_TEXT: Record<BodyView, string> = {
+  front: '정면을 바라봐 주세요.',
+  side: '측면을 바라봐 주세요.',
+};
+
+function withObjectParticle(word: string): string {
+  if (!word) return '';
+  const code = word.charCodeAt(word.length - 1);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return `${word}${(code - 0xac00) % 28 !== 0 ? '을' : '를'}`;
+  }
+  return `${word}을`;
+}
+
+function splitOpening(intro: string): { opening: string; posture: string } | null {
+  const dot = intro.indexOf('.');
+  if (dot < 0) return null;
+  const first = intro.slice(0, dot + 1).trim();
+  if (first.endsWith('시작할게요.') || first.endsWith('시작합니다.')) {
+    return { opening: first, posture: intro.slice(dot + 1).trim() };
+  }
+  return null;
+}
+
+/**
+ * 종목 시작 핵심 팁 문구 조합(백엔드 CoachingMessageCatalog.exerciseIntro와 동일 규칙).
+ * 형태: "{종목명}을(를) 시작할게요. (측면을 바라봐 주세요. / 정면을 바라봐 주세요.) {자세 설명}"
+ */
+export function composeExerciseStartText(input: {
+  name?: string | null;
+  introTtsText?: string | null;
+  bodyView?: BodyView | null;
+}): string {
+  const intro = input.introTtsText?.trim() ?? '';
+  const name = input.name?.trim() ?? '';
+  const direction = input.bodyView ? DIRECTION_TTS_TEXT[input.bodyView] : '';
+  const parsed = intro ? splitOpening(intro) : null;
+  const opening = parsed ? parsed.opening : name ? `${withObjectParticle(name)} 시작할게요.` : '';
+  const posture = parsed ? parsed.posture : intro;
+  return [opening, direction, posture].filter(Boolean).join(' ');
+}
 
 export type IntroPlanInput = {
   remainingSeconds: number;

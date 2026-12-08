@@ -3,14 +3,15 @@
 /** 한 세트의 운동 진행 시간(초) */
 export const EXERCISE_DURATION_SECONDS = 60;
 
-/** 세트 시작 전 카운트다운(초) */
-export const START_COUNTDOWN_SECONDS = 10;
+/** 첫 종목 시작 전 카운트다운(초): 15초 종목 설명 + 5초 카운트 비프 */
+export const START_COUNTDOWN_SECONDS = 20;
 
 /** 일시 정지 후 운동을 이어할 때의 카운트다운(초) */
 export const RESUME_COUNTDOWN_SECONDS = 5;
 
-/** 세트 종료 후 휴식(초) */
-export const REST_DURATION_SECONDS = 30;
+/** 세트·종목 간 휴식 기본 및 최소 시간(초) */
+export const REST_DURATION_SECONDS = 40;
+export const MIN_REST_SECONDS = 40;
 
 export type ExerciseId = string;
 

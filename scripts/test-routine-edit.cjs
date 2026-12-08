@@ -32,7 +32,7 @@ assert.equal(E.lockedSetCount({ id: 3, kind: 'exercising', exerciseIndex: 0, set
 // 초안 생성
 let draft = E.createEditDraft(squat, 0, 'REPS', 1, 10);
 assert.deepEqual(draft.sets.map(s => [s.reps, s.seconds, s.locked]), [[20, 60, true], [20, 60, false], [20, 60, false]]);
-assert.equal(draft.restSeconds, 30);
+assert.equal(draft.restSeconds, 40);
 const original = draft;
 
 // 증감·직접 입력·범위
@@ -89,7 +89,7 @@ assert.equal(saved[1], routine[1]);
 // 단계 시간 계산에 반영(다음 세트부터)
 assert.equal(phaseDurationSeconds({ id: 0, kind: 'exercising', exerciseIndex: 0, set: 2 }, saved), 10);
 assert.equal(phaseDurationSeconds({ id: 0, kind: 'resting', exerciseIndex: 0, completedSet: 2 }, saved), 300);
-assert.equal(phaseDurationSeconds({ id: 0, kind: 'resting', exerciseIndex: 0, completedSet: 1 }, saved), 30, '완료된 세트 뒤 휴식은 유지');
+assert.equal(phaseDurationSeconds({ id: 0, kind: 'resting', exerciseIndex: 0, completedSet: 1 }, saved), 40, '완료된 세트 뒤 휴식은 유지');
 assert.deepEqual(nextPhase({ id: 4, kind: 'exercising', exerciseIndex: 0, set: 3 }, saved), { id: 5, kind: 'countdown', exerciseIndex: 1, set: 1 });
 
 // 목록 표시

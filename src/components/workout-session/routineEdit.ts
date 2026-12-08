@@ -18,7 +18,7 @@ export const EDIT_LIMITS = {
   secondsMin: 10,
   secondsMax: 600,
   secondsStep: 10,
-  restMin: 5,
+  restMin: 40,
   restMax: 300,
   restStep: 10,
 } as const;
