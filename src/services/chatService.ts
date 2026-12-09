@@ -5,8 +5,9 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { createChatStreamParser } from './chatStream';
 import type { ChatHistory, ChatResponse, ChatSession, ChatSessionList, ChatStreamEvent, ChatUsage } from '@/types/chat';
 
-// Separate coach origin; never guess a deployment URL or send tokens to the QA mock.
-const BASE_URL = (process.env.EXPO_PUBLIC_COACH_API_URL ?? '').trim().replace(/\/+$/, '');
+// Consolidated under the main API Gateway (EXPO_PUBLIC_API_URL/api/v1/chat).
+// EXPO_PUBLIC_COACH_API_URL remains optional for local QA overrides only.
+const BASE_URL = (process.env.EXPO_PUBLIC_COACH_API_URL?.trim() || process.env.EXPO_PUBLIC_API_URL?.trim() || '').replace(/\/+$/, '');
 export const isCoachConfigured = Boolean(BASE_URL);
 export const CHAT_MESSAGE_LIMIT = 2000;
 export const isLocalCoachQA = () => process.env.EXPO_PUBLIC_COACH_LOCAL_QA === 'true' && useAuthStore.getState().user?.id === 'dev-user';
