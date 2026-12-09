@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ChatIndexEntry } from '@/types/chat';
 
 // Only session metadata is indexed locally. Message history remains on the coach.
-const key = (owner: string) => `barofit:chat-index:v1:${encodeURIComponent(owner)}:${encodeURIComponent(process.env.EXPO_PUBLIC_COACH_API_URL ?? '')}`;
+const coachOrigin = () => (process.env.EXPO_PUBLIC_COACH_API_URL?.trim() || process.env.EXPO_PUBLIC_API_URL?.trim() || '').replace(/\/+$/, '');
+const key = (owner: string) => `barofit:chat-index:v1:${encodeURIComponent(owner)}:${encodeURIComponent(coachOrigin())}`;
 export async function readChatIndex(owner: string): Promise<ChatIndexEntry[]> {
   const raw = await AsyncStorage.getItem(key(owner));
   if (!raw) return [];

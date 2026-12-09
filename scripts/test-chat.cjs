@@ -37,6 +37,16 @@ async function main() {
     '@/services/api': { refreshAccessToken: async () => { refreshCount++; return 'renewed-access-token'; } },
     '@/stores/useAuthStore': { useAuthStore: auth }, './chatStream': parser,
   };
+  // Verify fallback to EXPO_PUBLIC_API_URL when EXPO_PUBLIC_COACH_API_URL is unset.
+  delete process.env.EXPO_PUBLIC_COACH_API_URL;
+  process.env.EXPO_PUBLIC_API_URL = 'https://api.barofit.cloud/';
+  const consolidated = load('src/services/chatService.ts', dependencies);
+  assert.equal(consolidated.isCoachConfigured, true);
+  fetchImpl = async () => new Response(JSON.stringify(usage));
+  await consolidated.getChatUsage();
+  assert.equal(calls.pop().url, 'https://api.barofit.cloud/api/v1/chat/usage');
+
+  process.env.EXPO_PUBLIC_COACH_API_URL = 'https://coach.test/';
   const service = load('src/services/chatService.ts', dependencies);
   fetchImpl = async () => new Response(JSON.stringify(answer));
   await service.sendChat(' 질문 ', 'one', 'logical-request-0001');
