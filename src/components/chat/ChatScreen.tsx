@@ -121,8 +121,8 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
     {!conversation && <Image source={require('@/assets/images/chat/glow.png')} style={styles.glow} contentFit="contain" accessible={false} pointerEvents="none" />}
     {conversation && <View pointerEvents="none" style={[styles.topFade, { height: insets.top + 76 }]} />}
     {!conversation && <View style={{ height: insets.top }} />}
-    <View style={[styles.header, conversation && { position: 'absolute', top: insets.top, left: 0, right: 0 }]}>
-      {conversation ? <Pressable accessibilityRole="button" accessibilityLabel="대화 메인으로 돌아가기" style={[styles.iconButton, styles.backShadow]} onPress={() => router.back()}><ChatIcon name="back" /></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="이번 주 남은 사용량" style={styles.iconButton} onPress={() => { Keyboard.dismiss(); setHistory(true); void chat.hydrate(); }}><ChatIcon name="usage" /></Pressable>}
+    <View style={[styles.header, !conversation && styles.mainHeader, conversation && { position: 'absolute', top: insets.top, left: 0, right: 0 }]}>
+      {conversation ? <Pressable accessibilityRole="button" accessibilityLabel="대화 메인으로 돌아가기" style={[styles.iconButton, styles.backShadow]} onPress={() => router.back()}><ChatIcon name="back" /></Pressable> : null}
       {!conversation && <Pressable accessibilityRole="button" accessibilityLabel="대화 히스토리" style={styles.iconButton} onPress={() => { Keyboard.dismiss(); setHistory(true); void chat.hydrate(); }}><ChatIcon name="history" /></Pressable>}
     </View>
     {!conversation && <View pointerEvents="box-none" style={[styles.heroOverlay, { top: insets.top + 60 }]}><Pressable accessibilityRole="button" accessibilityLabel="로피와 놀기" onPress={reactToTap}>{character(120)}</Pressable></View>}
@@ -257,6 +257,7 @@ const styles = StyleSheet.create({
   suggestionPressed: { backgroundColor: Palette.gray200, borderColor: Palette.gray300, transform: [{ scale: 0.97 }] },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { flex: 1, backgroundColor: Palette.gray50, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingHorizontal: 16, paddingTop: 20 },
+  mainHeader: { justifyContent: 'flex-end' },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
   heading: { fontSize: 20, lineHeight: 28, color: Palette.gray900, fontWeight: '600' },
   historyList: { gap: 8 }, historyCard: { backgroundColor: Palette.white, borderWidth: 1, borderColor: Palette.gray100, borderRadius: 8 },
