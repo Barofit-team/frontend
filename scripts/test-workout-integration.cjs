@@ -59,7 +59,7 @@ const api = load('src/services/workoutSessionService.ts', {
   assert.equal(store.getState().sendCoachEvent({ eventType: 'EXERCISE_START', exerciseId: 'squat' }), true);
   assert.deepEqual(socket.sent[1], { type: 'COACH_EVENT', eventType: 'EXERCISE_START', exerciseId: 'squat' });
   socket.message({ type: 'EXERCISE_START', text: '준비 자세 안내' });
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(spoken, ['준비 자세 안내']);
   assert.equal(store.getState().lastMessage.text, '준비 자세 안내');
   store.getState().disconnectWebSocket();
