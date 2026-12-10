@@ -80,8 +80,10 @@ export function ChatScreen({ conversation = false }: { conversation?: boolean })
   }, [active, owner, chat.usage?.resets_at]);
   useEffect(() => { setDraft(''); setHistory(false); }, [owner]);
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(false));
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => setKeyboard(true));
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboard(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
   useEffect(() => {
@@ -233,8 +235,8 @@ const styles = StyleSheet.create({
   suggestion: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, borderColor: Palette.gray100, backgroundColor: Palette.gray50, paddingVertical: 7, paddingHorizontal: 16 },
   rightSuggestion: { alignSelf: 'flex-end', marginRight: 16 }, followup: { alignSelf: 'flex-end', marginBottom: 12 },
   footer: { paddingHorizontal: 16, paddingTop: 4 },
-  composer: { zIndex: 2, minHeight: 56, maxHeight: 160, flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 6, borderWidth: 2, borderColor: Palette.blue200, borderRadius: 8, backgroundColor: Palette.white },
-  input: { flex: 1, paddingVertical: 14, fontSize: 16, lineHeight: 24, color: Palette.gray900, maxHeight: 150 },
+  composer: { zIndex: 2, minHeight: 56, maxHeight: 160, flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 6, paddingVertical: 4, borderWidth: 2, borderColor: Palette.blue200, borderRadius: 8, backgroundColor: Palette.white },
+  input: { flex: 1, paddingTop: Platform.OS === 'ios' ? 11 : 8, paddingBottom: Platform.OS === 'ios' ? 11 : 8, fontSize: 16, lineHeight: 22, color: Palette.gray900, maxHeight: 144, textAlignVertical: 'center', includeFontPadding: false },
   send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.4 },
   disclaimer: { marginTop: 16, fontSize: 12, lineHeight: 18, letterSpacing: -0.24, color: Palette.gray600, textAlign: 'center' },
   counter: { textAlign: 'right', fontSize: 12, color: Palette.gray600, marginTop: 4 },
