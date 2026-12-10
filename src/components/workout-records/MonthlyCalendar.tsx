@@ -38,8 +38,6 @@ function dayCircleStyle(status: WorkoutDayStatus | undefined) {
       return styles.completed;
     case 'partial':
       return styles.partial;
-    case 'planned':
-      return styles.planned;
     default:
       return null;
   }
@@ -47,8 +45,6 @@ function dayCircleStyle(status: WorkoutDayStatus | undefined) {
 
 function dayTextStyle(status: WorkoutDayStatus | undefined, isFuture: boolean) {
   if (status === 'completed' || status === 'partial') return styles.dayTextPerformed;
-  if (status === 'missed') return styles.dayTextMissed;
-  if (status === 'planned') return styles.dayTextPlanned;
   return isFuture ? styles.dayTextFuture : null;
 }
 
@@ -164,9 +160,9 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
                   onPress={() => onSelectDate(dateKey)}
                   style={({ pressed }) => [
                     styles.day,
-                    selected && styles.selected,
                     pressed && styles.pressed,
                   ]}>
+                  {selected && <View pointerEvents="none" style={styles.selected} />}
                   <View style={[styles.dayFill, dayCircleStyle(status)]}>
                     <Text style={[styles.dayText, semi, dayTextStyle(status, isFuture)]}>{day}</Text>
                   </View>
@@ -196,15 +192,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  selected: { borderRadius: 16, backgroundColor: '#F2F2F4', borderWidth: 1, borderColor: '#E5E5E5' },
-  dayFill: { width: 36, maxWidth: '100%', height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  selected: { ...StyleSheet.absoluteFill, borderRadius: 16, overflow: 'hidden', backgroundColor: '#F2F2F4', borderWidth: 1, borderColor: '#E5E5E5' },
+  dayFill: { width: 36, maxWidth: '100%', height: 36, borderRadius: 999, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   completed: { backgroundColor: RecordColors.completed },
   partial: { backgroundColor: RecordColors.partial },
-  planned: { borderWidth: 1, borderColor: RecordColors.plannedBorder },
   pressed: { opacity: 0.6 },
   dayText: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false, fontWeight: '600', color: RecordColors.dayText },
   dayTextPerformed: { color: RecordColors.completedText },
-  dayTextMissed: { color: RecordColors.missedText },
-  dayTextPlanned: { color: RecordColors.textSecondary },
   dayTextFuture: { color: RecordColors.dayTextFuture },
 });

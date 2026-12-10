@@ -347,6 +347,8 @@ export default function TodayRoutineScreen() {
       : !dirty && entryMetrics ? entryMetrics : localMetrics;
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScreenBackground />
+      <View pointerEvents="none" style={[styles.statusBackground, { height: insets.top }]} />
       <StatusBar style="dark" />
       <View style={styles.header}>
         <Pressable
@@ -363,7 +365,6 @@ export default function TodayRoutineScreen() {
           />
         </Pressable>
       </View>
-      <ScreenBackground />
       <ScrollView
         style={styles.scroll}
         scrollEnabled={!dragging}
@@ -621,6 +622,7 @@ const styles = StyleSheet.create({
   fallbackSemibold: { fontWeight: '600' },
   safeArea: { flex: 1, backgroundColor: Palette.white },
   scroll: { flex: 1, backgroundColor: 'transparent' },
+  statusBackground: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: Palette.white },
   header: { backgroundColor: Palette.white, padding: 16 },
   circle: { backgroundColor: Palette.blue50, width: 44, height: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   circlePressed: { backgroundColor: Palette.blue100 },
