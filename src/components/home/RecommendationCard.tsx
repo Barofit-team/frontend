@@ -27,12 +27,18 @@ type Props = {
   paused?: boolean;
   onStop?: () => void;
   onPress: () => void;
+  /** 제목 아래에 보여줄 종목 구성(예: 스쿼트 · 런지 · 플랭크). */
+  subtitle?: string | null;
+  /** 추천 조합이 여러 개일 때 고를 수 있는 선택지. 2개 이상일 때만 보인다. */
+  choices?: { id: string; label: string }[];
+  selectedChoice?: string;
+  onChoose?: (id: string) => void;
   children?: ReactNode;
 };
 
 export function RecommendationCard({
   heading, title, action, notice, badge, count, minutes, calories,
-  busy, completed, paused, onStop, onPress, children,
+  busy, completed, paused, onStop, onPress, subtitle, choices, selectedChoice, onChoose, children,
 }: Props) {
   const [outlineSize, setOutlineSize] = useState({ width: 0, height: 0 });
   const { width, height } = outlineSize;
@@ -71,7 +77,23 @@ export function RecommendationCard({
 
         {title ? (
           <View style={styles.summary}>
+            {recommended && onChoose && choices && choices.length > 1 && (
+              <View style={styles.choices} accessibilityRole="tablist">
+                {choices.map(choice => {
+                  const active = choice.id === selectedChoice;
+                  return (
+                    <Pressable key={choice.id} accessibilityRole="tab"
+                      accessibilityState={{ selected: active, disabled: busy }} disabled={busy}
+                      onPress={() => onChoose(choice.id)}
+                      style={({ pressed }) => [styles.choice, active && styles.activeChoice, pressed && styles.pressed]}>
+                      <Text style={[styles.choiceText, active && styles.activeChoiceText]}>{choice.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
             <Text style={styles.title}>{title}</Text>
+            {subtitle ? <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text> : null}
             <View style={styles.metrics} accessible accessibilityLabel={metrics.map(item => item.label).join(', ')}>
               {metrics.map((item, index) => (
                 <View key={item.label} style={styles.metric}>
@@ -126,6 +148,12 @@ const styles = StyleSheet.create({
   pausedBadge: { backgroundColor: '#FFF2CA', color: '#A23C00' },
   summary: { gap: 8 },
   title: { ...semibold, fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray900 },
+  subtitle: { fontFamily: DesignFonts.regular, includeFontPadding: false, fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray700 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
+  choice: { minHeight: 32, borderRadius: 16, borderWidth: 1, borderColor: Palette.blue100, backgroundColor: Palette.white, paddingHorizontal: 12, justifyContent: 'center' },
+  activeChoice: { borderColor: Palette.blue600, backgroundColor: Palette.blue50 },
+  choiceText: { ...semibold, fontSize: 13, lineHeight: 18, letterSpacing: -0.26, color: Palette.gray700 },
+  activeChoiceText: { color: Palette.blue600 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   metric: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   divider: { width: 1, height: 12, backgroundColor: '#E5E5E5', marginRight: 4 },
