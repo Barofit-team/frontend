@@ -114,7 +114,7 @@ export function toDailyWorkoutRecord(card: ReportRecordCard, index: number): Dai
 
 /**
  * GET /dates/{date}는 그날 기록 전체를 한 번에 돌려줍니다.
- * 화면의 4개씩 추가 로딩을 유지하려고 첫 페이지 요청 때 받은 목록을 보관해 두고 이후 페이지는 잘라서 반환합니다.
+ * 미실행 계획을 제외한 운동 기록을 보관해 두고 화면의 추가 로딩에 맞춰 나누어 반환합니다.
  */
 const dailyRecordCache = new Map<string, DailyWorkoutRecord[]>();
 
@@ -130,7 +130,7 @@ export async function fetchDailyWorkoutRecords(
     const cards = await getReportDateRecords(date);
     all = cards
       .map(toDailyWorkoutRecord)
-      .filter((record): record is DailyWorkoutRecord => record !== null);
+      .filter((record): record is DailyWorkoutRecord => record !== null && record.status !== 'missed');
     dailyRecordCache.set(date, all);
   }
   const start = page * size;

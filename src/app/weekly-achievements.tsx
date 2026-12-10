@@ -97,13 +97,15 @@ export default function WeeklyAchievements() {
         <Text style={[styles.statusText, complete && styles.blue]}>{complete ? '이번 주 달성 완료!' : '이번 주 진행 중'}</Text>
       </View>}
     </View>
-    <ScreenBackground />
-    <ScrollView style={styles.list} contentContainerStyle={styles.cards}>
-      {!state && !error && <ActivityIndicator color={Palette.blue600} accessibilityLabel="주간 달성 내역 불러오는 중" />}
-      {error && <View style={styles.error}><Text style={styles.range}>기록을 불러오지 못했어요.</Text><Pressable accessibilityRole="button" onPress={() => setReload(value => value + 1)}><Text style={[styles.statusText, styles.blue]}>다시 시도하기</Text></Pressable></View>}
-      {weeks.map(week => <WeekCard key={week.weekStart} week={week} current={week.weekStart === currentStart} />)}
-      {state && !weeks.length && <Text style={styles.range}>아직 주간 달성 내역이 없어요.</Text>}
-    </ScrollView>
+    <View style={styles.list}>
+      <ScreenBackground />
+      <ScrollView style={styles.list} contentContainerStyle={styles.cards}>
+        {!state && !error && <ActivityIndicator color={Palette.blue600} accessibilityLabel="주간 달성 내역 불러오는 중" />}
+        {error && <View style={styles.error}><Text style={styles.range}>기록을 불러오지 못했어요.</Text><Pressable accessibilityRole="button" onPress={() => setReload(value => value + 1)}><Text style={[styles.statusText, styles.blue]}>다시 시도하기</Text></Pressable></View>}
+        {weeks.map(week => <WeekCard key={week.weekStart} week={week} current={week.weekStart === currentStart} />)}
+        {state && !weeks.length && <Text style={styles.range}>아직 주간 달성 내역이 없어요.</Text>}
+      </ScrollView>
+    </View>
   </SafeAreaView>;
 }
 const styles = StyleSheet.create({
