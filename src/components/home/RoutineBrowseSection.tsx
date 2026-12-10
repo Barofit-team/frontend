@@ -68,7 +68,7 @@ export function RoutineBrowseSection({ routines, busy, error, onBrowse, onOpen }
 }
 
 const styles = StyleSheet.create({
-  section: { padding: 16, borderRadius: 8, borderWidth: 1, borderColor: Palette.white, backgroundColor: 'rgba(255,255,255,0.8)' },
+  section: { marginHorizontal: 8, padding: 15, borderRadius: 8, borderWidth: 1, borderColor: Palette.white, backgroundColor: 'rgba(255,255,255,0.8)' },
   regular: { fontFamily: DesignFonts.regular },
   semibold: { fontFamily: DesignFonts.semibold },
   fallbackSemibold: { fontWeight: '600' },

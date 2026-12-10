@@ -1,3 +1,4 @@
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -11,7 +12,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RecommendationCard } from '@/components/home/RecommendationCard';
 import { RoutineBrowseSection } from '@/components/home/RoutineBrowseSection';
@@ -47,8 +48,12 @@ import type {
 } from '@/types/weeklyPlan';
 
 export default function HomeScreen() {
+  const { top } = useSafeAreaInsets();
   const isFocused = useIsFocused();
-  const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
+  const [fontsLoaded, fontError] = useFonts({
+    [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf'),
+    [DesignFonts.regular]: require('@/assets/fonts/Pretendard-Regular.otf'),
+  });
   const owner = useAuthStore((s) => s.user?.id);
   const nickname = useAuthStore((s) => s.user?.nickname) || '사용자';
   const {
@@ -281,8 +286,11 @@ export default function HomeScreen() {
     }
   };
 
+  if (!fontsLoaded && !fontError) return <View style={styles.safeArea} />;
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScreenBackground fullHeight={!dayCompleted} />
+      <View pointerEvents="none" style={[styles.statusBackground, { height: top }]} />
       <StatusBar style="dark" />
         <View style={styles.calendar}>
           <WeeklyGoalIndicator progress={progress} />
@@ -338,7 +346,7 @@ export default function HomeScreen() {
         onLayout={({ nativeEvent: { layout } }) => setScrollSize(previous => previous.viewport === layout.height ? previous : { ...previous, viewport: layout.height })}
         onContentSizeChange={(_, height) => setScrollSize(previous => previous.content === height ? previous : { ...previous, content: height })}
       >
-        {!dayCompleted && !hasDraft && (
+        {!dayCompleted && (
           <View style={styles.greeting}>
             <Text style={[styles.greetingText, fontsLoaded && styles.font]}>{nickname}님,{'\n'}오늘 운동 어떻게 할까요?</Text>
           </View>
@@ -360,9 +368,9 @@ export default function HomeScreen() {
             busy={opening}
             completed={dayCompleted}
             paused={hasDraft}
-            onStop={()=>setStopVisible(true)}
+            onStop={() => { setStopVisible(true); }}
             onPress={dayCompleted ? openCompletedReport : () => void openRoutine({ kind: 'main' })}
-            notice={hasDraft
+            notice={dayCompleted ? '오늘 운동을 완료했어요. 고생하셨어요!' : hasDraft
               ? '오늘 진행 중인 루틴이 있어요.'
               : '가볍게 시작할 수 있는 루틴으로 준비했어요.'}
           >
@@ -406,8 +414,8 @@ export default function HomeScreen() {
             routines={editedRoutines}
             busy={opening}
             error={Boolean(error) || (editedState.scope === editedScope && editedState.error)}
-            onBrowse={() => setPickerOpen(true)}
-            onOpen={routine => void openRoutine({ kind: 'edited', routine })}
+            onBrowse={() => { setPickerOpen(true); }}
+            onOpen={routine => { void openRoutine({ kind: 'edited', routine }); }}
           />
         </View>
       </ScrollView>
@@ -425,8 +433,9 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  statusBackground: { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: Palette.white },
   safeArea: { flex: 1, backgroundColor: Palette.white },
-  scroll: { flex: 1, marginTop: -16, backgroundColor: Palette.gray100 },
+  scroll: { flex: 1, marginTop: -16 },
   content: { paddingTop: 16, paddingBottom: 126 },
   calendar: {
     backgroundColor: Palette.white,
@@ -457,9 +466,9 @@ const styles = StyleSheet.create({
   dayLabelActive: { color: Palette.gray600 },
   dayNumberActive: { color: Palette.gray700 },
   dayNumberCompleted: { color: Palette.blue700, backgroundColor: Palette.blue200, borderRadius: 999 },
-  greeting: { marginTop: -16, paddingTop: 24, paddingBottom: 8, paddingHorizontal: 24, backgroundImage: 'linear-gradient(to bottom, #FFFFFF 15.341%, #FFFFFF00 100%)' },
+  greeting: { marginTop: -16, paddingTop: 24, paddingBottom: 8, paddingHorizontal: 24, backgroundImage: 'linear-gradient(to bottom, #FFFFFF 39.773%, #FFFFFF00 100%)' },
   greetingText: { fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray700, fontWeight: '600', includeFontPadding: false },
-  body: { padding: 16, gap: 10 },
+  body: { paddingHorizontal: 8, paddingVertical: 16, gap: 10 },
   empty: { alignItems: 'center', paddingVertical: 24, gap: 12 },
   emptyTitle: {
     fontSize: 15,

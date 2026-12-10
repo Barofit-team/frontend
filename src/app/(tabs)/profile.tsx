@@ -1,3 +1,4 @@
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { getWeeklyGoalProgress } from '@/services/routineService';
 import { getMondayOfWeek, toIsoDateString } from '@/services/weeklyPlanService';
 import { Image as ExpoImage } from 'expo-image';
@@ -16,7 +17,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -149,9 +149,33 @@ function formatDiscomfortSummary(
   return '없음';
 }
 
+const chevron = require('../../../assets/images/profile/main-chevron.svg');
+const statArtwork = {
+  completed: {
+    icon: require('../../../assets/images/profile/completed-calendar.svg'),
+  },
+  streak: {
+    icon: require('../../../assets/images/profile/streak-fire.svg'),
+  },
+};
+
+function ProfileStat({ kind, value }: { kind: keyof typeof statArtwork; value: number | null }) {
+  const completed = kind === 'completed';
+  return (
+    <View style={styles.statShadow}>
+      <View style={styles.statCard}>
+        <ExpoImage source={require('../../../assets/images/profile/stat-glow.png')} style={styles.statGlow} accessible={false} />
+        <ExpoImage source={statArtwork[kind].icon} style={[styles.statIcon, completed && styles.calendarIcon]} accessible={false} />
+        <Text style={styles.statLabel}>{completed ? '운동 완료' : '연속 달성'}</Text>
+        <Text style={styles.statValue}>{value ?? '–'}<Text style={styles.statUnit}>{completed ? '일' : '주'}</Text></Text>
+      </View>
+    </View>
+  );
+}
+
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  useFonts({'Pretendard-Regular':require('../../../assets/fonts/Pretendard-Regular.otf'),'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf')});
+  const [fontsLoaded, fontError] = useFonts({'Pretendard-Regular':require('../../../assets/fonts/Pretendard-Regular.otf'),'Pretendard-SemiBold':require('../../../assets/fonts/Pretendard-SemiBold.otf')});
 
   const user = useAuthStore((state) => state.user);
   const profile = useAuthStore((state) => state.profile);
@@ -577,8 +601,11 @@ export default function ProfileScreen() {
 
   const genderLabel = effectiveGender === 'MALE' ? '남성' : '여성';
 
+  if (!fontsLoaded && !fontError) return <View style={styles.safeArea} />;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScreenBackground />
       <StatusBar style="dark" />
 
       <ScrollView
@@ -598,7 +625,7 @@ export default function ProfileScreen() {
                 style={styles.avatarImage}
               />
             ) : (
-              <ExpoImage source={require('../../../assets/images/profile/avatar.svg')} style={{width:60,height:60}}/>
+              <ExpoImage source={require('../../../assets/images/profile/main-avatar.svg')} style={styles.avatarImage}/>
             )}
           </View>
 
@@ -607,17 +634,6 @@ export default function ProfileScreen() {
               <Text style={styles.nicknameText} numberOfLines={1}>
                 {displayName}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="닉네임 수정"
-                hitSlop={8}
-                onPress={() => openEditModal('nickname')}
-                style={({ pressed }) => [
-                  styles.editBadgeButton,
-                  pressed && styles.pressed,
-                ]}>
-                <ExpoImage source={require('../../../assets/images/profile/edit.svg')} style={{width:22,height:22}}/>
-              </Pressable>
             </View>
 
             <Pressable
@@ -627,35 +643,25 @@ export default function ProfileScreen() {
               onPress={() => openEditModal('profileMeta')}
               style={({ pressed }) => pressed && styles.pressed}>
               <Text style={styles.profileSubText}>
-                {`${genderLabel} · ${profile?.birthDate ? profile.birthDate.replace(/-/g, '.') : `만 ${effectiveAge}세`}`}
+                {`${genderLabel} · ${effectiveAge}세`}
               </Text>
             </Pressable>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => openEditModal('nickname')}
+            style={({ pressed }) => [styles.editBadgeButton, pressed && styles.pressed]}>
+            <Text style={styles.editBadgeText}>닉네임 변경</Text>
+          </Pressable>
         </View>
-
-        {/* 3. 운동 완료일 · 연속 달성 주차 요약 카드 */}
         <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>운동 완료일</Text>
-            <Text style={styles.statValue}>
-              {completedDays !== null ? `${completedDays}일` : '-일'}
-            </Text>
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>연속 달성 주차</Text>
-            <Text style={styles.statValue}>
-              {streakWeeks !== null ? `${streakWeeks}주` : '-주'}
-            </Text>
-          </View>
+          <ProfileStat kind="completed" value={completedDays} />
+          <ProfileStat kind="streak" value={streakWeeks} />
         </View>
-
         </View>
-        {/* 4. 신체 정보 및 운동 설정 리스트 */}
-        <View style={styles.sectionDivider} />
 
         <View style={styles.infoList}>
-          {infoRows.map((row) => (
+          {infoRows.map((row, index) => (
             <Pressable
               key={row.key}
               accessibilityRole="button"
@@ -663,6 +669,7 @@ export default function ProfileScreen() {
               onPress={() => openEditModal(row.key)}
               style={({ pressed }) => [
                 styles.infoRow,
+                index < infoRows.length - 1 && styles.rowBorder,
                 pressed && styles.pressed,
               ]}>
               <Text style={styles.infoLabel}>{row.label}</Text>
@@ -671,28 +678,25 @@ export default function ProfileScreen() {
                 <Text style={styles.infoValue} numberOfLines={1} ellipsizeMode="tail">
                   {row.value}
                 </Text>
-                <ExpoImage source={require('../../../assets/images/profile/chevron.svg')} style={{width:24,height:24}}/>
+                <ExpoImage source={chevron} style={{width:24,height:24}}/>
               </View>
             </Pressable>
           ))}
         </View>
 
-        {/* 5. 하단 구분선 및 푸시 알림 · 로그아웃 · 회원 탈퇴 */}
-        <View style={styles.sectionDivider} />
-
-        <View style={styles.settingToggleRow}>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel="푸시 알림"
+          accessibilityState={{ checked: pushEnabled }}
+          onPress={() => void handleTogglePush(!pushEnabled)}
+          style={styles.settingToggleRow}>
           <Text style={styles.infoLabel}>푸시 알림</Text>
-          <Switch
-            value={pushEnabled}
-            onValueChange={(value) => void handleTogglePush(value)}
-            trackColor={{ false: '#E5E7EB', true: '#2060DF' }}
-            thumbColor="#FFFFFF"
-            ios_backgroundColor="#E5E7EB"
-          />
-        </View>
+          <View style={[styles.toggleTrack, pushEnabled && styles.toggleOn]}>
+            <View style={styles.toggleThumb} />
+          </View>
+        </Pressable>
 
-        <View style={styles.thinDivider} />
-
+        <View style={styles.accountGroup}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="로그아웃"
@@ -701,8 +705,8 @@ export default function ProfileScreen() {
             styles.accountRow,
             pressed && styles.pressed,
           ]}>
-          <Text style={styles.logoutText}>로그아웃</Text>
-          <ExpoImage source={require('../../../assets/images/profile/chevron-red.svg')} style={{width:24,height:24}}/>
+          <Text style={styles.infoLabel}>로그아웃</Text>
+          <ExpoImage source={chevron} style={{width:24,height:24}}/>
         </Pressable>
 
         <View style={styles.thinDivider} />
@@ -716,9 +720,9 @@ export default function ProfileScreen() {
             pressed && styles.pressed,
           ]}>
           <Text style={styles.withdrawText}>회원 탈퇴</Text>
-          <ExpoImage source={require('../../../assets/images/profile/chevron.svg')} style={{width:24,height:24}}/>
+          <ExpoImage source={chevron} style={{width:24,height:24}}/>
         </Pressable>
-        <View style={styles.thinDivider}/>
+        </View>
       </ScrollView>
 
       {/* 6. 항목 편집 & 회원 탈퇴 바텀시트 모달 */}
@@ -1124,156 +1128,43 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  scrollView: {
-    flex: 1,
-    backgroundColor: '#F2F2F2',
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 0,
-    paddingBottom: 120,
-  },
-  profileSection:{backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,paddingVertical:16,borderBottomWidth:1,borderBottomColor:'#F2F2F2'},
-  optionContent:{paddingVertical:24},
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatarCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  avatarImage: {
-    width: 60,
-    height: 60,
-  },
-  profileInfo: {
-    flex: 1,
-    marginLeft: 8,
-    gap: 0,
-  },
-  nicknameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  nicknameText: {
-    fontFamily: 'Pretendard-SemiBold',
-    color: '#1F1F1F',
-    flexShrink: 1,
-    fontSize: 20, lineHeight: 28, letterSpacing: -0.4, includeFontPadding:false,
-  },
-  editBadgeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 999,
-    backgroundColor: '#F2F2F2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileSubText: {
-    fontFamily: 'Pretendard-SemiBold',
-    color: '#727272',
-    fontSize: 13, lineHeight: 18, letterSpacing: -0.26, includeFontPadding:false,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 16,
-  },
-  statCard: {
-    flex: 1,
-    height:100,justifyContent:'center',
-    backgroundColor: '#F0F5FF',
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    gap: 8,
-  },
-  statLabel: {
-    fontFamily: 'Pretendard-Regular',
-    color: '#535353',
-    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
-  },
-  statValue: {
-    fontFamily: 'Pretendard-SemiBold',
-    color: '#2060DF',
-    fontSize: 24, lineHeight: 32, letterSpacing: -0.48, includeFontPadding:false,
-  },
-  infoList: {
-    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,borderTopWidth:1,borderTopColor:'#F2F2F2',
-  },
-  infoRow: {
-    marginHorizontal:-16,paddingHorizontal:16,
-    borderBottomWidth:1,borderBottomColor:'#F2F2F2',
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  infoLabel: {
-    fontFamily: 'Pretendard-Regular',
-    color: '#1F1F1F',
-    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
-  },
-  infoRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
-    marginLeft: 16,
-  },
-  infoValue: {
-    fontFamily: 'Pretendard-SemiBold',
-    color: '#1F1F1F',
-    flexShrink: 1,
-    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
-  },
-  sectionDivider: {
-    height: 12,
-    backgroundColor: '#F2F2F2',
-    marginHorizontal: -16,
-    marginTop: 0,
-    marginBottom: 0,
-  },
-  settingToggleRow: {
-    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  thinDivider: {
-    height: 1,
-    backgroundColor: '#F2F2F2',
-    marginHorizontal: -16,
-  },
-  accountRow: {
-    backgroundColor:'#FFFFFF',marginHorizontal:-16,paddingHorizontal:16,
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  logoutText: {
-    fontFamily: 'Pretendard-Regular',
-    color: '#BA0527',
-    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
-  },
-  withdrawText: {
-    fontFamily: 'Pretendard-Regular',
-    color: '#1F1F1F',
-    fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding:false,
-  },
+  safeArea: { flex: 1, backgroundColor: '#F2F2F4' },
+  scrollView: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16 },
+  profileSection: { paddingBottom: 12 },
+  optionContent: { paddingVertical: 24 },
+  profileRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 24, paddingRight: 4, gap: 4 },
+  avatarCircle: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImage: { width: 50, height: 50, borderRadius: 25 },
+  profileInfo: { flex: 1 },
+  nicknameRow: { flexDirection: 'row' },
+  nicknameText: { flexShrink: 1, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F', fontSize: 18, lineHeight: 26, letterSpacing: -0.36, includeFontPadding: false },
+  editBadgeButton: { height: 36, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#DCE9FF', alignItems: 'center', justifyContent: 'center' },
+  editBadgeText: { fontFamily: 'Pretendard-SemiBold', color: '#2060DF', fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding: false },
+  profileSubText: { fontFamily: 'Pretendard-SemiBold', color: '#727272', fontSize: 13, lineHeight: 18, letterSpacing: -0.26, includeFontPadding: false },
+  statsRow: { flexDirection: 'row', gap: 12 },
+  statShadow: { flex: 1, borderRadius: 8, backgroundColor: '#FFFFFF', boxShadow: '4px 4px 16px rgba(32, 96, 223, 0.08)' },
+  statCard: { borderRadius: 8, overflow: 'hidden', padding: 16, gap: 4 },
+  statGlow: { position: 'absolute', width: 340, height: 340, right: -155, top: -55 },
+  statIcon: { position: 'absolute', width: 64.76, height: 64.76, right: -11, top: 38, transform: [{ rotate: '-15deg' }] },
+  calendarIcon: { top: 42 },
+  statLabel: { fontFamily: 'Pretendard-SemiBold', color: '#727272', fontSize: 13, lineHeight: 18, letterSpacing: -0.26, includeFontPadding: false },
+  statValue: { fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F', fontSize: 24, lineHeight: 32, letterSpacing: -0.48, includeFontPadding: false },
+  statUnit: { fontFamily: 'Pretendard-Regular', fontSize: 14, lineHeight: 22, letterSpacing: -0.28 },
+  infoList: { backgroundColor: '#FFFFFF', borderRadius: 8, overflow: 'hidden' },
+  infoRow: { paddingLeft: 16, paddingRight: 12, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  rowBorder: { minHeight: 57, borderBottomWidth: 1, borderBottomColor: '#F2F2F4' },
+  infoLabel: { fontFamily: 'Pretendard-Regular', color: '#535353', fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
+  infoRight: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, marginLeft: 16 },
+  infoValue: { paddingRight: 2, fontFamily: 'Pretendard-SemiBold', color: '#1F1F1F', flexShrink: 1, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
+  settingToggleRow: { marginTop: 12, borderRadius: 8, backgroundColor: '#FFFFFF', paddingHorizontal: 16, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  toggleTrack: { width: 44, height: 24, borderRadius: 12, padding: 2, backgroundColor: '#D9D9D9' },
+  toggleOn: { backgroundColor: '#2060DF', alignItems: 'flex-end' },
+  toggleThumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#FFFFFF' },
+  accountGroup: { marginTop: 14, backgroundColor: '#FFFFFF', borderRadius: 8, overflow: 'hidden' },
+  accountRow: { paddingHorizontal: 16, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  thinDivider: { height: 1, backgroundColor: '#F2F2F4' },
+  withdrawText: { fontFamily: 'Pretendard-Regular', color: '#BA0527', fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false },
   genderRow: {
     flexDirection: 'row',
     gap: 10,

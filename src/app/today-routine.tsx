@@ -1,3 +1,4 @@
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { ExerciseGuideSheet } from '@/components/home/ExerciseGuideSheet';
 import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect } from 'expo-router';
@@ -362,6 +363,7 @@ export default function TodayRoutineScreen() {
           />
         </Pressable>
       </View>
+      <ScreenBackground />
       <ScrollView
         style={styles.scroll}
         scrollEnabled={!dragging}
@@ -618,7 +620,7 @@ const styles = StyleSheet.create({
   semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
   fallbackSemibold: { fontWeight: '600' },
   safeArea: { flex: 1, backgroundColor: Palette.white },
-  scroll: { flex: 1, backgroundColor: Palette.gray100 },
+  scroll: { flex: 1, backgroundColor: 'transparent' },
   header: { backgroundColor: Palette.white, padding: 16 },
   circle: { backgroundColor: Palette.blue50, width: 44, height: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   circlePressed: { backgroundColor: Palette.blue100 },

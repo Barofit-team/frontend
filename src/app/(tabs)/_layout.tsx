@@ -1,3 +1,4 @@
+import { GradientFill } from '@/components/workout-preparation/GradientFill';
 import { Tabs } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -101,7 +102,10 @@ function FloatingTabBar({
         { bottom: Math.max(insets.bottom, 12) + 4 },
       ]}>
       {state.routes[state.index]?.name === 'home' && (
-        <View pointerEvents="none" accessible={false} style={[styles.navFade, { bottom: -(Math.max(insets.bottom, 12) + 4) }]} />
+        <View pointerEvents="none" accessible={false} style={styles.navFade}>
+          <GradientFill from="rgba(242,242,242,0)" to="#F2F2F4" />
+          <View style={[styles.navFadeTail, { height: Math.max(insets.bottom, 12) + 4 }]} />
+        </View>
       )}
       <View style={styles.pillContainer}>
         <View style={styles.tabTrack}>
@@ -228,7 +232,8 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
   },
-  navFade: { position: 'absolute', top: 0, left: 0, right: 0, backgroundImage: 'linear-gradient(to bottom, #F2F2F200 0px, #F2F2F2 64px)' },
+  navFade: { ...StyleSheet.absoluteFill },
+  navFadeTail: { position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#F2F2F4' },
   pillContainer: {
     width: 282,
     height: 64,

@@ -1,3 +1,4 @@
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -96,6 +97,7 @@ export default function WeeklyAchievements() {
         <Text style={[styles.statusText, complete && styles.blue]}>{complete ? '이번 주 달성 완료!' : '이번 주 진행 중'}</Text>
       </View>}
     </View>
+    <ScreenBackground />
     <ScrollView style={styles.list} contentContainerStyle={styles.cards}>
       {!state && !error && <ActivityIndicator color={Palette.blue600} accessibilityLabel="주간 달성 내역 불러오는 중" />}
       {error && <View style={styles.error}><Text style={styles.range}>기록을 불러오지 못했어요.</Text><Pressable accessibilityRole="button" onPress={() => setReload(value => value + 1)}><Text style={[styles.statusText, styles.blue]}>다시 시도하기</Text></Pressable></View>}
@@ -118,7 +120,7 @@ const styles = StyleSheet.create({
   streakComplete: { backgroundColor: Palette.blue600, boxShadow: '0px 2px 12px rgba(32,96,223,0.2)' },
   streakIcon: { width: 24.0001, height: 24 },
   streakText: { fontFamily: DesignFonts.semibold, fontSize: 16, lineHeight: 24, letterSpacing: -0.32, color: Palette.blue400 },
-  list: { flex: 1, backgroundColor: Palette.gray100 }, cards: { padding: 16, paddingBottom: 48, gap: 8 },
+  list: { flex: 1, backgroundColor: 'transparent' }, cards: { padding: 16, paddingBottom: 48, gap: 8 },
   card: { padding: 16, borderRadius: 8, backgroundColor: Palette.white, gap: 8 },
   achievedCard: { borderWidth: 1, borderColor: Palette.blue200, backgroundImage: 'linear-gradient(110.848deg, #F0F5FF 0%, #FFFFFF 99.674%)' },
   weekCopy: { gap: 2 }, weekTitle: { fontFamily: DesignFonts.semibold, fontSize: 18, lineHeight: 26, letterSpacing: -0.36, color: Palette.gray900 },

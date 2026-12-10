@@ -1,7 +1,7 @@
-import { memo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFonts } from 'expo-font';
 import { DesignFonts } from '@/constants/designTokens';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MonthlyWorkoutStatusMap, WorkoutDayStatus } from '@/types/workoutRecord';
 
@@ -26,16 +26,18 @@ const SWIPE_ACTIVATION_DISTANCE = 16;
 const SWIPE_ACTIVATION_RATIO = 1.5;
 
 const DAY_SIZE = 44;
+const WEEKDAY_HEIGHT = 22;
+const GRID_TOP_PADDING = 4;
+const GRID_GAP = 8;
+const MAX_WEEKS = 6;
+const GRID_HEIGHT = GRID_TOP_PADDING + WEEKDAY_HEIGHT + MAX_WEEKS * (DAY_SIZE + GRID_GAP);
 
-function dayCircleStyle(status: WorkoutDayStatus | undefined, selected: boolean) {
-  if (selected) return styles.selected;
+function dayCircleStyle(status: WorkoutDayStatus | undefined) {
   switch (status) {
     case 'completed':
       return styles.completed;
     case 'partial':
       return styles.partial;
-    case 'missed':
-      return styles.missed;
     case 'planned':
       return styles.planned;
     default:
@@ -43,8 +45,7 @@ function dayCircleStyle(status: WorkoutDayStatus | undefined, selected: boolean)
   }
 }
 
-function dayTextStyle(status: WorkoutDayStatus | undefined, selected: boolean, isFuture: boolean) {
-  if (selected) return styles.dayTextOnSelected;
+function dayTextStyle(status: WorkoutDayStatus | undefined, isFuture: boolean) {
   if (status === 'completed' || status === 'partial') return styles.dayTextPerformed;
   if (status === 'missed') return styles.dayTextMissed;
   if (status === 'planned') return styles.dayTextPlanned;
@@ -62,25 +63,77 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
   const [fontsLoaded] = useFonts({ [DesignFonts.semibold]: require('@/assets/fonts/Pretendard-SemiBold.otf') });
   const semi = fontsLoaded ? styles.semibold : undefined;
   const weeks = buildMonthGrid(yearMonth);
+  const firstWeekday = new Date(yearMonth.year, yearMonth.month - 1, 1).getDay();
 
-  const panResponder = useRef(
-    PanResponder.create({
-      // 가로로 충분히 움직였을 때만 가져가, 목록의 세로 스크롤을 막지 않는다
+  const offset = useRef(new Animated.Value(0)).current;
+  const width = useRef(0);
+  const transition = useRef<1 | -1 | null>(null);
+  const reduceMotion = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+      if (active) reduceMotion.current = value;
+    }).catch(() => {});
+    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
+      reduceMotion.current = value;
+    });
+    return () => { active = false; listener.remove(); offset.stopAnimation(); };
+  }, [offset]);
+
+  useLayoutEffect(() => {
+    if (!transition.current) return;
+    offset.setValue(transition.current * width.current);
+    Animated.timing(offset, {
+      toValue: 0, duration: 210, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start(() => { transition.current = null; });
+  }, [yearMonth.year, yearMonth.month, offset]);
+
+  const panResponder = useMemo(() => {
+    const reset = () => Animated.spring(offset, {
+      toValue: 0, speed: 24, bounciness: 0, useNativeDriver: true,
+    }).start();
+    return PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
+        transition.current === null &&
         Math.abs(gesture.dx) > SWIPE_ACTIVATION_DISTANCE &&
         Math.abs(gesture.dx) > Math.abs(gesture.dy) * SWIPE_ACTIVATION_RATIO,
-      onPanResponderRelease: (_, gesture) => {
-        if (gesture.dx <= -SWIPE_DISTANCE_THRESHOLD) onSwipeMonth?.(1);
-        else if (gesture.dx >= SWIPE_DISTANCE_THRESHOLD) onSwipeMonth?.(-1);
+      onPanResponderMove: (_, gesture) => {
+        if (!reduceMotion.current) offset.setValue(Math.max(-width.current, Math.min(width.current, gesture.dx)));
       },
-    })
-  ).current;
+      onPanResponderTerminate: reset,
+      onPanResponderRelease: (_, gesture) => {
+        if (Math.abs(gesture.dx) < SWIPE_DISTANCE_THRESHOLD || !onSwipeMonth) {
+          reset();
+          return;
+        }
+        const direction = gesture.dx < 0 ? 1 : -1;
+        if (reduceMotion.current || !width.current) {
+          offset.setValue(0);
+          onSwipeMonth(direction);
+          return;
+        }
+        transition.current = direction;
+        Animated.timing(offset, {
+          toValue: -direction * width.current, duration: 150,
+          easing: Easing.in(Easing.quad), useNativeDriver: true,
+        }).start(({ finished }) => {
+          if (finished) onSwipeMonth(direction);
+          else transition.current = null;
+        });
+      },
+    });
+  }, [offset, onSwipeMonth]);
 
   return (
-    <View {...(onSwipeMonth ? panResponder.panHandlers : null)}>
+    <View
+      {...(onSwipeMonth ? panResponder.panHandlers : null)}
+      onLayout={event => { width.current = event.nativeEvent.layout.width; }}
+      style={styles.viewport}>
+      <Animated.View style={[styles.grid, { transform: [{ translateX: offset }] }]}>
       <View style={styles.row}>
         {WEEKDAY_LABELS.map((label) => (
-          <View key={label} style={styles.cell}>
+          <View key={label} style={styles.weekdayCell}>
             <Text style={[styles.weekday, semi]}>{label}</Text>
           </View>
         ))}
@@ -89,7 +142,12 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
       {weeks.map((week, weekIndex) => (
         <View key={weekIndex} style={styles.row}>
           {week.map((day, dayIndex) => {
-            if (day === null) return <View key={`empty-${dayIndex}`} style={styles.cell} />;
+            if (day === null) {
+              const adjacentDay = new Date(yearMonth.year, yearMonth.month - 1, weekIndex * 7 + dayIndex - firstWeekday + 1).getDate();
+              return <View key={`adjacent-${dayIndex}`} style={styles.cell}>
+                <Text style={[styles.dayText, semi, styles.dayTextFuture]}>{adjacentDay}</Text>
+              </View>;
+            }
 
             const dateKey = toDateKey(yearMonth, day);
             const status = statuses[dateKey];
@@ -102,44 +160,49 @@ export const MonthlyCalendar = memo(function MonthlyCalendar({
                   accessibilityRole="button"
                   accessibilityLabel={`${yearMonth.month}월 ${day}일${status ? `, ${DAY_STATUS_LABEL[status]}` : ''}`}
                   accessibilityState={{ selected }}
-                  hitSlop={6}
+                  hitSlop={2}
                   onPress={() => onSelectDate(dateKey)}
                   style={({ pressed }) => [
                     styles.day,
-                    dayCircleStyle(status, selected),
+                    selected && styles.selected,
                     pressed && styles.pressed,
                   ]}>
-                  <Text style={[styles.dayText, semi, dayTextStyle(status, selected, isFuture)]}>{day}</Text>
+                  <View style={[styles.dayFill, dayCircleStyle(status)]}>
+                    <Text style={[styles.dayText, semi, dayTextStyle(status, isFuture)]}>{day}</Text>
+                  </View>
                 </Pressable>
               </View>
             );
           })}
         </View>
       ))}
+      </Animated.View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   semibold: { fontFamily: DesignFonts.semibold, fontWeight: 'normal' },
-  row: { flexDirection: 'row' },
-  cell: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 52 },
+  viewport: { height: GRID_HEIGHT, overflow: 'hidden' },
+  grid: { paddingTop: GRID_TOP_PADDING, gap: GRID_GAP },
+  row: { flexDirection: 'row', justifyContent: 'space-between' },
+  cell: { width: DAY_SIZE, maxWidth: '14.2857%', height: DAY_SIZE, alignItems: 'center', justifyContent: 'center' },
+  weekdayCell: { width: DAY_SIZE, maxWidth: '14.2857%', alignItems: 'center', height: WEEKDAY_HEIGHT },
   weekday: { fontSize: 14, lineHeight: 22, letterSpacing: -0.28, includeFontPadding: false, fontWeight: '600', color: RecordColors.textSecondary },
   day: {
-    width: DAY_SIZE,
+    width: '100%',
     height: DAY_SIZE,
     borderRadius: DAY_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  selected: { backgroundColor: RecordColors.selected },
+  selected: { borderRadius: 16, backgroundColor: '#F2F2F4', borderWidth: 1, borderColor: '#E5E5E5' },
+  dayFill: { width: 36, maxWidth: '100%', height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   completed: { backgroundColor: RecordColors.completed },
   partial: { backgroundColor: RecordColors.partial },
-  missed: { backgroundColor: RecordColors.missed },
   planned: { borderWidth: 1, borderColor: RecordColors.plannedBorder },
   pressed: { opacity: 0.6 },
   dayText: { fontSize: 16, lineHeight: 24, letterSpacing: -0.32, includeFontPadding: false, fontWeight: '600', color: RecordColors.dayText },
-  dayTextOnSelected: { color: RecordColors.white },
   dayTextPerformed: { color: RecordColors.completedText },
   dayTextMissed: { color: RecordColors.missedText },
   dayTextPlanned: { color: RecordColors.textSecondary },
