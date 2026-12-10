@@ -16,7 +16,13 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { RecommendationCard } from '@/components/home/RecommendationCard';
 import { RoutineBrowseSection } from '@/components/home/RoutineBrowseSection';
-import { homeRoutineTarget, type HomeRoutineRequest } from '@/components/home/homeRoutineState';
+import {
+  exerciseSummary,
+  homeRoutineTarget,
+  pickRecommendation,
+  recommendationChoices,
+  type HomeRoutineRequest,
+} from '@/components/home/homeRoutineState';
 import { RoutinePickerSheet } from '@/components/home/RoutinePickerSheet';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { WeeklyGoalIndicator } from '@/components/home/WeeklyGoalIndicator';
@@ -196,7 +202,8 @@ export default function HomeScreen() {
       });
     return () => { active = false; };
   }, [owner, selectedDate, selectedPlan, editedScope]));
-  const recommendation = recommendedRoutines[0];
+  const [recommendationId, setRecommendationId] = useState<string | null>(null);
+  const recommendation = pickRecommendation(recommendedRoutines, recommendationId);
   const hasDraft = Boolean(!dailyDone && draft && localSnapshot && selectedDate === today);
   const dayCompleted = !hasDraft && (!!progress?.completedDates.includes(selectedDate) || (selectedDate === today && dailyDone));
   // Completed cards display the same actual record as the records tab, never the AI recommendation.
@@ -370,6 +377,10 @@ export default function HomeScreen() {
             paused={hasDraft}
             onStop={() => { setStopVisible(true); }}
             onPress={dayCompleted ? openCompletedReport : () => void openRoutine({ kind: 'main' })}
+            subtitle={!dayCompleted && !hasDraft ? exerciseSummary(recommendation) : null}
+            choices={recommendationChoices(recommendedRoutines)}
+            selectedChoice={recommendation?.id}
+            onChoose={setRecommendationId}
             notice={dayCompleted ? '오늘 운동을 완료했어요. 고생하셨어요!' : hasDraft
               ? '오늘 진행 중인 루틴이 있어요.'
               : '가볍게 시작할 수 있는 루틴으로 준비했어요.'}

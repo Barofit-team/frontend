@@ -33,7 +33,9 @@ import {
   withoutExercise,
 } from '@/components/home/routineEditing';
 import {
+  chooseRecommendedRoutine,
   getWorkoutPlanDate,
+  rebaseRecommendedDraft,
   saveDailyRoutine,
 } from '@/services/dailyRoutineService';
 import {
@@ -190,6 +192,19 @@ export default function TodayRoutineScreen() {
       '저장하지 못했어요',
       e instanceof Error ? e.message : '잠시 후 다시 시도해 주세요.',
     );
+  // 추천 카드는 템플릿을 틀로 종목을 다시 조합한 결과라 템플릿 ID로 배정하면 원래 종목으로 돌아간다.
+  // 조합을 먼저 날짜 전용 루틴으로 저장하고, 편집했다면 그 저장본을 기준으로 다시 저장한다.
+  const saveRecommended = async (candidate: RoutineDetail, edited: boolean) => {
+    if (!source) throw new Error('추천 루틴을 다시 선택해 주세요.');
+    const chosen = await chooseRecommendedRoutine(date, source);
+    if (!edited || !chosen.routine) return chosen;
+    return saveDailyRoutine(
+      date,
+      chosen.routine,
+      rebaseRecommendedDraft(source, chosen.routine, candidate),
+      chosen.routine.id,
+    );
+  };
   const persist = async (
     candidate: RoutineDetail,
     force = false,
@@ -202,11 +217,13 @@ export default function TodayRoutineScreen() {
       const changed =
         JSON.stringify(editableRoutine(source)) !== JSON.stringify(candidate);
       const day =
-        changed || force || origin === 'selected'
-          ? await saveDailyRoutine(date, source, candidate, expectedId)
-          : expectedId !== source.id
-            ? await assignWorkoutPlan(date, source.id)
-            : await getWorkoutPlanDate(date);
+        origin === 'recommended' && source.type === 'TEMPLATE'
+          ? await saveRecommended(candidate, changed || force)
+          : changed || force || origin === 'selected'
+            ? await saveDailyRoutine(date, source, candidate, expectedId)
+            : expectedId !== source.id
+              ? await assignWorkoutPlan(date, source.id)
+              : await getWorkoutPlanDate(date);
       if (useAuthStore.getState().user?.id !== owner)
         throw new Error('로그인 계정이 변경됐어요.');
       if (!day.routine)
