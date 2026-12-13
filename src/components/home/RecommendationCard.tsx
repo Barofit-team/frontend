@@ -1,3 +1,4 @@
+import { MascotCharacter } from '@/components/chat/mascot/MascotCharacter';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -29,16 +30,14 @@ type Props = {
   onPress: () => void;
   /** 제목 아래에 보여줄 종목 구성(예: 스쿼트 · 런지 · 플랭크). */
   subtitle?: string | null;
-  /** 추천 조합이 여러 개일 때 고를 수 있는 선택지. 2개 이상일 때만 보인다. */
-  choices?: { id: string; label: string }[];
-  selectedChoice?: string;
-  onChoose?: (id: string) => void;
+  onNext?: () => void;
+  focused?: boolean;
   children?: ReactNode;
 };
 
 export function RecommendationCard({
   heading, title, action, notice, badge, count, minutes, calories,
-  busy, completed, paused, onStop, onPress, subtitle, choices, selectedChoice, onChoose, children,
+  busy, completed, paused, onStop, onPress, subtitle, onNext, focused, children,
 }: Props) {
   const [outlineSize, setOutlineSize] = useState({ width: 0, height: 0 });
   const { width, height } = outlineSize;
@@ -61,7 +60,14 @@ export function RecommendationCard({
       {outline && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Image source={{ uri: `data:image/svg+xml;base64,${btoa(outline)}` }} style={StyleSheet.absoluteFill} accessible={false} />
       </View>}
-      <Text style={styles.notice}>{notice}</Text>
+      <View style={styles.coachRow}>
+        {recommended && title ? (
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <MascotCharacter size={46} active={focused} />
+          </View>
+        ) : null}
+        <Text style={styles.notice}>{notice}</Text>
+      </View>
       <View style={[styles.card, completed && styles.completedCard, paused && styles.pausedCard]}>
         {recommended && <>
           <Image source={require('@/assets/images/home/recommendation/glow-blue.png')} style={[styles.glow, styles.blueGlow]} accessible={false} />
@@ -77,22 +83,7 @@ export function RecommendationCard({
 
         {title ? (
           <View style={styles.summary}>
-            {recommended && onChoose && choices && choices.length > 1 && (
-              <View style={styles.choices} accessibilityRole="tablist">
-                {choices.map(choice => {
-                  const active = choice.id === selectedChoice;
-                  return (
-                    <Pressable key={choice.id} accessibilityRole="tab"
-                      accessibilityState={{ selected: active, disabled: busy }} disabled={busy}
-                      onPress={() => onChoose(choice.id)}
-                      style={({ pressed }) => [styles.choice, active && styles.activeChoice, pressed && styles.pressed]}>
-                      <Text style={[styles.choiceText, active && styles.activeChoiceText]}>{choice.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-            <Text style={styles.title}>{title}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.title}>{title}</Text>
             {subtitle ? <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text> : null}
             <View style={styles.metrics} accessible accessibilityLabel={metrics.map(item => item.label).join(', ')}>
               {metrics.map((item, index) => (
@@ -123,6 +114,12 @@ export function RecommendationCard({
             </Pressable>
           </View>
         )}
+        {recommended && title && onNext ? (
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onNext}
+            style={({ pressed }) => [styles.next, pressed && styles.pressed]}>
+            <Text style={styles.nextText}>다른 루틴 추천받기</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -132,7 +129,8 @@ const semibold = { fontFamily: DesignFonts.semibold, includeFontPadding: false }
 const styles = StyleSheet.create({
   outer: { borderRadius: 12, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 1 },
   outerGradient: { bottom: '65.945%' },
-  notice: { ...semibold, paddingHorizontal: 8, paddingVertical: 12, fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: '#1D4BA7CC' },
+  coachRow: { flexDirection: 'row', alignItems: 'center' },
+  notice: { flex: 1, ...semibold, paddingHorizontal: 8, paddingVertical: 12, fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: '#1D4BA7CC' },
   card: { backgroundColor: Palette.white, borderWidth: 1, borderColor: Palette.blue100, borderRadius: 8, overflow: 'hidden', padding: 15, gap: 24 },
   completedCard: { borderColor: '#E5E5E5' },
   pausedCard: { borderWidth: 2, padding: 14, borderColor: Palette.blue200 },
@@ -149,11 +147,8 @@ const styles = StyleSheet.create({
   summary: { gap: 8 },
   title: { ...semibold, fontSize: 20, lineHeight: 28, letterSpacing: -0.4, color: Palette.gray900 },
   subtitle: { fontFamily: DesignFonts.regular, includeFontPadding: false, fontSize: 14, lineHeight: 22, letterSpacing: -0.28, color: Palette.gray700 },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
-  choice: { minHeight: 32, borderRadius: 16, borderWidth: 1, borderColor: Palette.blue100, backgroundColor: Palette.white, paddingHorizontal: 12, justifyContent: 'center' },
-  activeChoice: { borderColor: Palette.blue600, backgroundColor: Palette.blue50 },
-  choiceText: { ...semibold, fontSize: 13, lineHeight: 18, letterSpacing: -0.26, color: Palette.gray700 },
-  activeChoiceText: { color: Palette.blue600 },
+  next: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  nextText: { ...semibold, fontSize: 14, lineHeight: 22, color: Palette.blue600 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   metric: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   divider: { width: 1, height: 12, backgroundColor: '#E5E5E5', marginRight: 4 },
