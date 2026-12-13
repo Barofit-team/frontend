@@ -36,13 +36,18 @@ export function nextRecommendation(items: RecommendedRoutineItem[], currentId?: 
 export function recommendationNotice(
   progress: { completedCount: number; weeklyGoal: number } | null,
   category?: string,
+  previousCategory?: string,
 ) {
   if (!category) return '가볍게 시작할 수 있는 루틴으로 준비했어요.';
   if (progress && progress.weeklyGoal > 0) {
     const remaining = progress.weeklyGoal - progress.completedCount;
-    if (remaining === 1) return '한 번 더 운동하면 이번 주 목표를 달성해요!';
-    if (remaining <= 0) return '이번 주 목표를 달성했어요. 오늘은 내 페이스로 해봐요.';
-    if (progress.completedCount > 0) return `이번 주 ${progress.completedCount}회 완료! 오늘은 ${category} 운동 어때요?`;
+    if (remaining === 1) return '한 번 더 운동하면 이번 주 목표 달성이에요!';
+    if (remaining <= 0) return '이번 주 목표는 달성! 추가 운동 어때요?';
+  }
+  if (previousCategory) {
+    return previousCategory === category
+      ? `지난번에 이어 오늘도 ${category} 운동 어때요?`
+      : `지난번엔 ${previousCategory}, 오늘은 ${category} 운동 어때요?`;
   }
   return `오늘은 ${category} 운동으로 시작해 볼까요?`;
 }

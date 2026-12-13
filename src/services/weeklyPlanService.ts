@@ -17,7 +17,7 @@ import type {
 
 const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'] as const;
 
-const CATEGORY_LABEL_MAP: Record<RoutineCategoryCode, string> = {
+export const CATEGORY_LABEL_MAP: Record<RoutineCategoryCode, string> = {
   FULL_BODY: '전신',
   LOWER_BODY: '하체',
   UPPER_BODY: '상체',

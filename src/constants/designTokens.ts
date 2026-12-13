@@ -13,6 +13,7 @@ export const Palette = {
   gray100: '#F2F2F2',
   gray200: '#E5E5E5',
   gray300: '#D4D4D4',
+  gray500: '#959595',
   gray700: '#535353',
   gray600: '#727272',
   gray900: '#1F1F1F',
