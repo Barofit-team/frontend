@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ScreenBackground } from '@/components/ScreenBackground';
 import { StopWorkoutSheet } from '@/components/home/StopWorkoutSheet';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
@@ -20,7 +21,8 @@ import {
   exerciseSummary,
   homeRoutineTarget,
   pickRecommendation,
-  recommendationChoices,
+  nextRecommendation,
+  recommendationNotice,
   type HomeRoutineRequest,
 } from '@/components/home/homeRoutineState';
 import { RoutinePickerSheet } from '@/components/home/RoutinePickerSheet';
@@ -36,13 +38,14 @@ import {
   getWeeklyGoalProgress,
 } from '@/services/routineService';
 import {
+  CATEGORY_LABEL_MAP,
   estimateRoutineMetrics,
   getMondayOfWeek,
   toIsoDateString,
 } from '@/services/weeklyPlanService';
 import { fetchDailyWorkoutRecords } from '@/services/workoutRecordService';
 import type { DailyWorkoutRecord } from '@/types/workoutRecord';
-import { getDailyWorkoutState } from '@/services/workoutSessionService';
+import { getDailyWorkoutState, getWorkoutSession } from '@/services/workoutSessionService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useTodayRoutineStore } from '@/stores/useTodayRoutineStore';
 import { useWeeklyPlanStore } from '@/stores/useWeeklyPlanStore';
@@ -202,11 +205,63 @@ export default function HomeScreen() {
       });
     return () => { active = false; };
   }, [owner, selectedDate, selectedPlan, editedScope]));
-  const [recommendationId, setRecommendationId] = useState<string | null>(null);
+  const choiceKey = owner ? `home:choice:v1:${owner}` : null;
+  const [choice, setChoice] = useState<{ key: string; date: string; id: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    setChoice(null);
+    if (choiceKey) {
+      void AsyncStorage.getItem(choiceKey).then(raw => {
+        if (!active || !raw) return;
+        const saved = JSON.parse(raw);
+        if (saved?.date === today && typeof saved.id === 'string') {
+          setChoice(current => current ?? { key: choiceKey, date: today, id: saved.id });
+        }
+      }).catch(() => {}); // Storage is optional. Keep the server's default.
+    }
+    return () => { active = false; };
+  }, [choiceKey, today]);
+  const recommendationId = choice && choice.key === choiceKey && choice.date === today ? choice.id : null;
   const recommendation = pickRecommendation(recommendedRoutines, recommendationId);
+  const next = nextRecommendation(recommendedRoutines, recommendation?.id);
+  const changeRecommendation = () => {
+    if (!choiceKey || !next || opening) return;
+    const saved = { date: today, id: next.id };
+    setChoice({ key: choiceKey, ...saved });
+    void AsyncStorage.setItem(choiceKey, JSON.stringify(saved)).catch(() => {});
+  };
   const hasDraft = Boolean(!dailyDone && draft && localSnapshot && selectedDate === today);
   const dayCompleted = !hasDraft && (!!progress?.completedDates.includes(selectedDate) || (selectedDate === today && dailyDone));
   // Completed cards display the same actual record as the records tab, never the AI recommendation.
+  const weekStart = toIsoDateString(getMondayOfWeek(new Date()));
+  const previousDate = !progressError && progress?.weekStart === weekStart
+    ? progress.completedDates.filter(date => date >= weekStart && date < today).sort().pop()
+    : undefined;
+  const [lastWorkout, setLastWorkout] = useState<{ owner: string; date: string; category: string } | null>(null);
+  useEffect(() => {
+    if (!owner || !previousDate || dailyDone || progress?.completedDates.includes(today)) return;
+    if (lastWorkout?.owner === owner && lastWorkout.date === previousDate) return;
+    let active = true;
+    const loadPrevious = async () => {
+      const { items } = await fetchDailyWorkoutRecords(previousDate, 0, 100);
+      if (!active) return;
+      const sessions = await Promise.all(items.flatMap(record =>
+        record.date === previousDate && record.status === 'completed' && record.sessionId
+          ? [getWorkoutSession(record.sessionId)] : []
+      ));
+      const latest = sessions.sort((a, b) =>
+        Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt)
+      )[0];
+      const tag = latest?.routineSnapshot?.category;
+      if (active && tag && CATEGORY_LABEL_MAP[tag]) {
+        setLastWorkout({ owner, date: previousDate, category: CATEGORY_LABEL_MAP[tag] });
+      }
+    };
+    void loadPrevious().catch(() => {}); // 기록 조회 실패 시 기존 주간 안내를 사용한다.
+    return () => { active = false; };
+  }, [owner, previousDate, dailyDone, progress, today, lastWorkout]);
+  const previousCategory = selectedDate === today && lastWorkout && lastWorkout.owner === owner
+    && lastWorkout.date === previousDate ? lastWorkout.category : undefined;
   const completedScope = owner ? `${owner}:${selectedDate}` : '';
   const completedRecord = completedRecordState.scope === completedScope ? completedRecordState.record : null;
   useFocusEffect(useCallback(() => {
@@ -236,7 +291,7 @@ export default function HomeScreen() {
     }
     router.push({ pathname: '/record', params: { date: selectedDate } });
   }, [completedRecord, selectedDate]);
-  const cardAction = dayCompleted ? '리포트 보기' : hasDraft ? '운동 재개하기' : '루틴 미리보기';
+  const cardAction = dayCompleted ? '리포트 보기' : hasDraft ? '운동 재개하기' : '오늘의 루틴 보기';
   const snapshot = hasDraft ? localSnapshot : null;
   const cardTitle = dayCompleted ? completedRecord?.routineName : hasDraft ? localSnapshot?.name : recommendation?.title;
   const custom = hasDraft && snapshot?.type === 'USER';
@@ -378,12 +433,12 @@ export default function HomeScreen() {
             onStop={() => { setStopVisible(true); }}
             onPress={dayCompleted ? openCompletedReport : () => void openRoutine({ kind: 'main' })}
             subtitle={!dayCompleted && !hasDraft ? exerciseSummary(recommendation) : null}
-            choices={recommendationChoices(recommendedRoutines)}
-            selectedChoice={recommendation?.id}
-            onChoose={setRecommendationId}
+            onNext={choiceKey && next && selectedDate === today && !hasDraft && !dayCompleted
+              ? changeRecommendation : undefined}
+            focused={isFocused}
             notice={dayCompleted ? '오늘 운동을 완료했어요. 고생하셨어요!' : hasDraft
               ? '오늘 진행 중인 루틴이 있어요.'
-              : '가볍게 시작할 수 있는 루틴으로 준비했어요.'}
+              : recommendationNotice(progressError ? null : progress, recommendation?.category, previousCategory)}
           >
             {dayCompleted ? (
               <View style={styles.empty}>

@@ -27,14 +27,29 @@ export function pickRecommendation(items: RecommendedRoutineItem[], selectedId: 
   return items.find(item => item.id === selectedId) ?? items[0];
 }
 
-/** 홈 카드의 조합 선택지 라벨(분류). 같은 분류가 겹치면 순번을 붙인다. */
-export function recommendationChoices(items: RecommendedRoutineItem[]) {
-  return items.map((item, index) => ({
-    id: item.id,
-    label: items.filter(other => other.category === item.category).length > 1
-      ? `${item.category} ${index + 1}`
-      : item.category,
-  }));
+export function nextRecommendation(items: RecommendedRoutineItem[], currentId?: string) {
+  const index = items.findIndex(item => item.id === currentId);
+  return items.slice(index + 1).find(item => item.id !== currentId)
+    ?? items.find(item => item.id !== currentId);
+}
+
+export function recommendationNotice(
+  progress: { completedCount: number; weeklyGoal: number } | null,
+  category?: string,
+  previousCategory?: string,
+) {
+  if (!category) return '가볍게 시작할 수 있는 루틴으로 준비했어요.';
+  if (progress && progress.weeklyGoal > 0) {
+    const remaining = progress.weeklyGoal - progress.completedCount;
+    if (remaining === 1) return '한 번 더 운동하면 이번 주 목표 달성이에요!';
+    if (remaining <= 0) return '이번 주 목표는 달성! 추가 운동 어때요?';
+  }
+  if (previousCategory) {
+    return previousCategory === category
+      ? `지난번에 이어 오늘도 ${category} 운동 어때요?`
+      : `지난번엔 ${previousCategory}, 오늘은 ${category} 운동 어때요?`;
+  }
+  return `오늘은 ${category} 운동으로 시작해 볼까요?`;
 }
 
 /** 추천 조합의 종목 구성 요약. */

@@ -29,12 +29,12 @@ export function RoutineBrowseSection({ routines, busy, error, onBrowse, onOpen }
   return (
     <View style={styles.section}>
       <Pressable
-        accessibilityRole="button" accessibilityLabel="다른 루틴 찾아보기"
+        accessibilityRole="button" accessibilityLabel="전체 루틴 둘러보기"
         disabled={busy} onPress={onBrowse}
         style={({ pressed }) => [styles.heading, pressed && styles.pressed, routines.length > 0 && styles.headingWithList]}
       >
         <Image source={icons.books} style={styles.books} contentFit="contain" accessible={false} />
-        <Text style={[styles.headingText, semi]}>다른 루틴 찾아보기</Text>
+        <Text style={[styles.headingText, semi]}>전체 루틴 둘러보기</Text>
         <Image source={icons.chevron} style={styles.chevron} contentFit="contain" accessible={false} />
       </Pressable>
       <View style={styles.list}>

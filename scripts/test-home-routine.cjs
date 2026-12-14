@@ -46,8 +46,13 @@ function load(file,deps={}) {
  assert.equal(homeState.pickRecommendation(items,'r2').id,'r2');
  assert.equal(homeState.pickRecommendation(items,'gone').id,'r1');
  assert.equal(homeState.pickRecommendation([],null),undefined);
- assert.deepEqual(homeState.recommendationChoices(items).map(c=>c.label),['심폐','전신','하체']);
- assert.deepEqual(homeState.recommendationChoices([items[0],{...items[1],category:'심폐'}]).map(c=>c.label),['심폐 1','심폐 2']);
+ assert.equal(homeState.nextRecommendation(items,'r1').id,'r2');
+ assert.equal(homeState.nextRecommendation(items,'r2').id,'r3');
+ assert.equal(homeState.nextRecommendation(items,'r3').id,'r1');
+ assert.equal(homeState.nextRecommendation([items[0]],'r1'),undefined);
+ assert.equal(homeState.nextRecommendation([],null),undefined);
+ assert.match(homeState.recommendationNotice({weeklyGoal:3,completedCount:2},'전신'),/한 번 더/);
+ assert.match(homeState.recommendationNotice(null,'심폐'),/심폐/);
  assert.equal(homeState.exerciseSummary(items[0]),'점핑잭 · 마운틴 클라이머');
  assert.equal(homeState.exerciseSummary(items[1]),null);
  const config=load('src/components/workout-session/sessionConfig.ts');
